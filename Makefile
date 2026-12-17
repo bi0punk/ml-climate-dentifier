@@ -1,4 +1,4 @@
-.PHONY: run run-headless run-record train train-mobilenetv2 train-evaluate dataset-analyze manifest-legacy manifest-validate manifest-split label-captures test lint docker-build docker-run clean
+.PHONY: run run-headless run-record train train-mobilenetv2 train-evaluate dataset-analyze manifest-legacy manifest-validate manifest-split capture label-captures test lint docker-build docker-run clean
 
 # Run inference
 run:
@@ -35,6 +35,9 @@ manifest-validate:
 
 manifest-split:
 	python -m datasets.cli split --manifest data/legacy_manifest.csv
+
+capture:
+	python scripts/capture.py
 
 label-captures:
 	python scripts/label_captures.py

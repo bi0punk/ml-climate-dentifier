@@ -182,7 +182,8 @@ ml-climate-dentifier/
 ├── scripts/                    # Utilidades
 │   ├── build_dataset.py        # Solo analiza el dataset raw (export combinado deshabilitado)
 │   ├── label_captures.py       # Etiqueta captures/ por timestamp (symlinks absolutos)
-│   └── capture.sh              # Captura periódica atómica y verificada via ffmpeg
+│   ├── capture.py              # Captura periódica atómica, validada y con metadata
+│   └── capture.sh              # Wrapper shell legacy mínimo via ffmpeg
 ├── tests/                      # Suite de tests (pytest)
 │   ├── __init__.py
 │   ├── conftest.py             # sys.path para importar scripts/
@@ -198,6 +199,7 @@ ml-climate-dentifier/
 │   ├── test_visualizer.py      # Overlay seguro y modo headless
 │   ├── test_dataset_manifest.py # Manifest, hashes, dedup, import legacy y validación
 │   ├── test_splits.py          # Splits congelados sin fuga y soporte por clase
+│   ├── test_capture.py         # Captura atómica, reintentos, metadata y retención
 │   └── test_scripts.py         # Tests de scripts (build_dataset, label_captures)
 ├── models/                     # Modelos .keras entrenados + manifests (gitignored)
 ├── dataset/                    # Dataset RAW (gitignored)
@@ -397,7 +399,17 @@ Los symlinks usan origen absoluto, por lo que resuelven correctamente desde `dat
 python scripts/label_captures.py
 ```
 
-**capture.sh** — captura frames periódicamente de la cámara IP usando ffmpeg. Escribe a un archivo temporal y solo renombra al destino si ffmpeg termina bien y el archivo no está vacío; si falla, reporta el error y limpia el temporal. La URL mostrada en consola redacta credenciales y el intervalo debe ser un entero positivo.
+**capture.py (recomendado)** — captura periódica desde cámara IP usando ffmpeg con escritura atómica: escribe a temporal, decodifica/valida la imagen, y solo entonces la renombra a `capture_YYYYMMDD_HHMMSS.jpg` (UTC). Soporta `--timeout`, `--retries`, `--retry-delay`, `--interval`, `--max-captures`, cuota `--max-files`, `--retention-days` y `--camera-id`. Registra metadata JSONL en `<output-dir>/captures_metadata.jsonl` (timestamp UTC, cámara, `sha256`, dHash, dimensiones, blur, exposición, estado, intentos y error redactado). La URL de cámara se toma de `--url` o de `IP_CAMERA_URL`/`RTSP_URL` (+ `RTSP_USER`/`RTSP_PASSWORD`) y nunca se escriben credenciales en logs ni metadata.
+
+```bash
+python scripts/capture.py --camera-id valle-01 --interval 180 --max-files 500
+python scripts/capture.py --url "rtsp://..." --max-captures 1
+make capture
+```
+
+Cada captura fallida se reintenta y nunca deja archivo final ni temporal; el error se reporta redactado.
+
+**capture.sh (legacy mínimo)** — wrapper shell con las mismas garantías básicas (temporal, verificación de salida y redacción en consola) para entornos que ya lo invocaban.
 
 ```bash
 ./scripts/capture.sh          # cada 3 minutos (default)
@@ -536,6 +548,7 @@ Tests incluidos:
 | `test_training_smoke.py` | Fit real, guardado/carga `.keras`, manifest y `Predictor` end-to-end |
 | `test_dataset_manifest.py` | Hashes, calidad, manifest CSV, dedup, import legacy y CLI |
 | `test_splits.py` | Splits determinísticos sin fuga, soporte por clase y CLI split |
+| `test_capture.py` | Captura atómica, validación, timeout, reintentos, metadata y poda |
 | `test_common.py` | Helpers compartidos (labels, iteración de imágenes, preprocesado) |
 | `test_streamer.py` | Estados del stream, reconexión y redacción de logs |
 | `test_visualizer.py` | Overlay dentro del frame y modo headless |

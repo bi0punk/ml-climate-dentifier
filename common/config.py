@@ -16,7 +16,7 @@ class ConfigError(ValueError):
     """Error de configuración con mensaje accionable."""
 
 
-def _camera_url_from_env():
+def camera_url_from_env():
     """Construye la URL de cámara desde variables de entorno.
 
     Prioridad: ``IP_CAMERA_URL`` > ``RTSP_URL``. Si la URL no trae credenciales y
@@ -239,7 +239,7 @@ def load_config(config_path=None, require_camera_url=False):
     camera = cfg["camera"]
     camera["url"] = os.path.expandvars(str(camera.get("url", "")))
 
-    env_url = _camera_url_from_env()
+    env_url = camera_url_from_env()
     if env_url:
         camera["url"] = env_url
 
