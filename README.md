@@ -35,7 +35,7 @@ Clasificador de clima y momento del día desde una cámara IP en tiempo real. Cl
 - Arquitectura **dual-head** (v2): dos softmax independientes, una por atributo.
 - **Sample-weight masking** para entrenar con etiquetas parciales (imágenes con solo label de tiempo o de clima).
 - Backbone alternativo **MobileNetV2** (transfer learning) para datasets pequeños.
-- Pipeline de inferencia con frame skipping, smoothing temporal por moda y reconexión automática con exponential backoff.
+- Pipeline de inferencia con frame skipping, smoothing temporal de probabilidades, abstención por umbral y reconexión automática con exponential backoff.
 - Overlay OpenCV con porcentajes de confianza, grabación opcional de video y recorte configurable del frame (mitad inferior).
 - Dataset de ~1,430 imágenes etiquetadas manualmente (Jul–Sep 2024).
 - Scripts de captura periódica (ffmpeg) y etiquetado por timestamp.
@@ -95,7 +95,7 @@ flowchart TD
     STR --> SKIP{¿frame_skip?}
     SKIP -->|sí| PRED[Predictor.predict<br/>ROI + RGB + CNN dual-head]
     SKIP -->|no| LAST[Usar última predicción]
-    PRED --> SMOOTH[Smoothing temporal<br/>moda en ventana]
+    PRED --> SMOOTH[Smoothing temporal<br/>promedio de probabilidades]
     LAST --> SMOOTH
     SMOOTH --> VIZ[Visualizer.draw<br/>overlay de texto]
     VIZ --> SHOW[cv2.imshow + VideoWriter opcional]
@@ -170,7 +170,7 @@ ml-climate-dentifier/
 │   ├── __init__.py
 │   ├── model.py                # Arquitectura CNN / MobileNetV2 dual-head
 │   ├── losses.py               # Pérdida/métrica enmascaradas para labels parciales
-│   ├── dataset.py              # DualDataGenerator con sample-weight masking
+│   ├── dataset.py              # DualDataGenerator (PyDataset) con labels parciales
 │   ├── train.py                # Loop de entrenamiento con callbacks y manifest
 │   └── evaluate.py             # Matrices de confusión, classification reports
 ├── scripts/                    # Utilidades
