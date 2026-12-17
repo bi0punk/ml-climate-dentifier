@@ -12,7 +12,11 @@ from common.config import load_config
 from common.data import TIME_LABELS, WEATHER_LABELS
 from common.model_manifest import build_manifest, save_manifest
 from common.preprocessing import resolve_roi
-from training.dataset import create_splits, get_train_val_generators
+from training.dataset import (
+    create_splits,
+    create_splits_from_manifest,
+    get_train_val_generators,
+)
 from training.evaluate import evaluate_model, plot_training_history
 from training.model import compile_model, get_model
 
@@ -50,12 +54,22 @@ def train(args):
     seed = args.seed
     set_seeds(seed)
 
-    train_gen, val_gen = get_train_val_generators(
-        args.data_dir,
-        batch_size=args.batch_size,
-        img_size=img_size,
-        roi=roi,
-    )
+    test_gen = None
+    if args.manifest:
+        print(f"Using frozen manifest splits: {args.manifest}")
+        train_gen, val_gen, test_gen = create_splits_from_manifest(
+            args.manifest,
+            batch_size=args.batch_size,
+            img_size=img_size,
+            roi=roi,
+        )
+    else:
+        train_gen, val_gen = get_train_val_generators(
+            args.data_dir,
+            batch_size=args.batch_size,
+            img_size=img_size,
+            roi=roi,
+        )
 
     print(f"Train batches: {len(train_gen)}, Val batches: {len(val_gen)}")
     print(f"Model backbone: {args.backbone}")
@@ -115,12 +129,13 @@ def train(args):
     plot_training_history(history, save_path=os.path.join(model_dir, f"training_plot_{timestamp}.png"))
 
     if args.evaluate:
-        _, _, test_gen = create_splits(
-            args.data_dir,
-            batch_size=args.batch_size,
-            img_size=img_size,
-            roi=roi,
-        )
+        if test_gen is None:
+            _, _, test_gen = create_splits(
+                args.data_dir,
+                batch_size=args.batch_size,
+                img_size=img_size,
+                roi=roi,
+            )
         evaluate_model(model, test_gen)
 
     config = vars(args)
@@ -135,6 +150,7 @@ def main():
     parser = argparse.ArgumentParser(description="Train weather/time classifier v2")
     parser.add_argument("--config", default=None, help="Path to config.yaml")
     parser.add_argument("--data-dir", default="dataset", help="Path to raw dataset")
+    parser.add_argument("--manifest", default=None, help="Path to dataset manifest with frozen splits")
     parser.add_argument("--model-dir", default="models", help="Where to save models")
     parser.add_argument("--backbone", default="cnn", choices=["cnn", "mobilenetv2"], help="Model architecture")
     parser.add_argument("--batch-size", type=int, default=32, help="Batch size")

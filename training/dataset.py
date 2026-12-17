@@ -15,6 +15,7 @@ from common.data import (
     onehot,
     preprocess_image,
 )
+from datasets.manifest import ManifestError, read_manifest, resolve_record_path
 
 RAW_DIR = "dataset"
 
@@ -194,3 +195,71 @@ def get_train_val_generators(raw_dir=RAW_DIR, batch_size=32, limit=None, img_siz
         roi=roi,
     )
     return train_gen, val_gen
+
+
+def load_manifest_dataset(manifest_path, split, batch_size=32, augment=False, img_size=IMG_SIZE, roi=None):
+    """Construye un ``DualDataGenerator`` desde un split congelado del manifest.
+
+    No vuelve a muestrear ni reordena filas: respeta la asignación persistida en
+    la columna ``split`` y descarta registros que no estén ``quality_status='ok'``.
+    """
+    records = [r for r in read_manifest(manifest_path) if r["split"] == split and r["quality_status"] == "ok"]
+    if not records:
+        raise ValueError(f"El manifest no tiene registros 'ok' para el split {split!r}")
+    records.sort(key=lambda r: (r["image_id"], r["sha256"], r["path"]))
+
+    images = []
+    time_labels = []
+    weather_labels = []
+    time_known = []
+    weather_known = []
+    for record in records:
+        if record["light_label"]:
+            if record["light_label"] not in TIME_LABELS:
+                raise ManifestError(
+                    f"light_label {record['light_label']!r} no está en TIME_LABELS {TIME_LABELS!r}"
+                )
+            time_labels.append(onehot(TIME_LABELS.index(record["light_label"]), len(TIME_LABELS)))
+            time_known.append(1.0)
+        else:
+            time_labels.append(np.zeros(len(TIME_LABELS), dtype=np.float32))
+            time_known.append(0.0)
+
+        if record["sky_label"]:
+            if record["sky_label"] not in WEATHER_LABELS:
+                raise ManifestError(
+                    f"sky_label {record['sky_label']!r} no está en WEATHER_LABELS {WEATHER_LABELS!r}"
+                )
+            weather_labels.append(onehot(WEATHER_LABELS.index(record["sky_label"]), len(WEATHER_LABELS)))
+            weather_known.append(1.0)
+        else:
+            weather_labels.append(np.zeros(len(WEATHER_LABELS), dtype=np.float32))
+            weather_known.append(0.0)
+
+        images.append(resolve_record_path(manifest_path, record))
+
+    return DualDataGenerator(
+        image_paths=np.array(images),
+        time_labels=np.array(time_labels, dtype=np.float32),
+        weather_labels=np.array(weather_labels, dtype=np.float32),
+        time_known=np.array(time_known, dtype=np.float32),
+        weather_known=np.array(weather_known, dtype=np.float32),
+        batch_size=batch_size,
+        augment=augment,
+        img_size=img_size,
+        roi=roi,
+    )
+
+
+def create_splits_from_manifest(manifest_path, batch_size=32, img_size=IMG_SIZE, roi=None):
+    """Devuelve ``(train_gen, val_gen, test_gen)`` usando splits del manifest."""
+    train_gen = load_manifest_dataset(
+        manifest_path, "train", batch_size=batch_size, augment=True, img_size=img_size, roi=roi
+    )
+    val_gen = load_manifest_dataset(
+        manifest_path, "val", batch_size=batch_size, augment=False, img_size=img_size, roi=roi
+    )
+    test_gen = load_manifest_dataset(
+        manifest_path, "test", batch_size=batch_size, augment=False, img_size=img_size, roi=roi
+    )
+    return train_gen, val_gen, test_gen

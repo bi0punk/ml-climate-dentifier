@@ -199,6 +199,7 @@ ml-climate-dentifier/
 │   ├── test_visualizer.py      # Overlay seguro y modo headless
 │   ├── test_dataset_manifest.py # Manifest, hashes, dedup, import legacy y validación
 │   ├── test_splits.py          # Splits congelados sin fuga y soporte por clase
+│   ├── test_dataset_manifest_training.py # Consumo de splits congelados en training
 │   ├── test_capture.py         # Captura atómica, reintentos, metadata y retención
 │   └── test_scripts.py         # Tests de scripts (build_dataset, label_captures)
 ├── models/                     # Modelos .keras entrenados + manifests (gitignored)
@@ -293,6 +294,9 @@ exponer credenciales en logs. Al reconectar se reinicia el historial temporal de
 # Entrenamiento básico (CNN propia)
 python -m training.train
 
+# Entrenamiento reproducible con splits congelados del manifest
+python -m training.train --manifest data/legacy_manifest.csv
+
 # Especificar número de épocas y batch size
 python -m training.train --epochs 50 --batch-size 64
 
@@ -314,7 +318,8 @@ Parámetros:
 | Flag | Default | Descripción |
 |------|---------|-------------|
 | `--config` | `config.yaml` | Configuración de la que se toman `model.input_size` y ROI (`crop`) |
-| `--data-dir` | `dataset` | Ruta al dataset raw |
+| `--data-dir` | `dataset` | Ruta al dataset raw (flujo legacy) |
+| `--manifest` | `null` | Manifest CSV con splits congelados; si se indica, entrena/evalúa con `train`/`val`/`test` persistidos |
 | `--model-dir` | `models` | Carpeta para guardar modelos |
 | `--backbone` | `cnn` | Arquitectura: `cnn` o `mobilenetv2` |
 | `--batch-size` | `32` | Tamaño de lote |
@@ -386,6 +391,8 @@ python -m datasets.cli split --manifest data/legacy_manifest.csv --min-test-supp
 La migración legacy conserva `light_label` para directorios de tiempo y `sky_label` para directorios de clima, el otro atributo queda vacío; deduplica por `sha256` exacto, registra corruptos con `quality_status: corrupt` y asume UTC en nombres `capture_YYYYMMDD_HHMMSS` (el nombre histórico no incluye zona horaria). También se exponen como `make manifest-legacy`, `make manifest-validate` y `make manifest-split`.
 
 El comando `split` agrupa mediante union-find todos los registros que comparten `group_id` o `sha256`, de modo que un mismo grupo/sesión o imagen duplicada nunca cae en splits distintos. Asigna un bloque completo por split de forma determinista con la semilla indicada, deja `split` vacío en registros no `ok` (p. ej. corruptos), guarda la asignación en el manifest y escribe un sidecar `<manifest>.split.json` con `split_id`, hash de asignación, tamaños, componentes, soporte por atributo/clase y lista de clases con soporte 0. Las opciones `--min-test-support`, `--min-val-support` y `--min-train-support` bloquean la escritura si no se cumple la política.
+
+El entrenamiento puede consumir directamente esos splits con `python -m training.train --manifest <manifest.csv>`: `training.dataset.create_splits_from_manifest()` arma `train`/`val`/`test` desde las filas persistidas, descarta registros no `ok`, respeta etiquetas parciales (one-hot todo-cero para el atributo desconocido) y no vuelve a muestrear ni recrear el split.
 
 **label_captures.py** — infiere el momento del día para las imágenes de `captures/` según el timestamp del nombre del archivo:
 
@@ -549,6 +556,7 @@ Tests incluidos:
 | `test_dataset_manifest.py` | Hashes, calidad, manifest CSV, dedup, import legacy y CLI |
 | `test_splits.py` | Splits determinísticos sin fuga, soporte por clase y CLI split |
 | `test_capture.py` | Captura atómica, validación, timeout, reintentos, metadata y poda |
+| `test_dataset_manifest_training.py` | Generadores desde splits congelados y labels parciales |
 | `test_common.py` | Helpers compartidos (labels, iteración de imágenes, preprocesado) |
 | `test_streamer.py` | Estados del stream, reconexión y redacción de logs |
 | `test_visualizer.py` | Overlay dentro del frame y modo headless |
