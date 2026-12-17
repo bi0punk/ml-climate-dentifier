@@ -199,6 +199,7 @@ ml-climate-dentifier/
 │   ├── test_visualizer.py      # Overlay seguro y modo headless
 │   ├── test_dataset_manifest.py # Manifest, hashes, dedup, import legacy y validación
 │   ├── test_splits.py          # Splits congelados sin fuga y soporte por clase
+│   ├── test_evaluate.py        # Métricas, clases ausentes, calibración y export
 │   ├── test_dataset_manifest_training.py # Consumo de splits congelados en training
 │   ├── test_capture.py         # Captura atómica, reintentos, metadata y retención
 │   └── test_scripts.py         # Tests de scripts (build_dataset, label_captures)
@@ -362,7 +363,14 @@ pérdida custom.
 MobileNetV2 incluye su propia capa `Rescaling` (`[0, 1] -> [-1, 1]`) para
 respetar el preprocesado de ImageNet sin duplicar normalizaciones.
 
-Si se usa `--evaluate`, al terminar se ejecuta matriz de confusión para tiempo y clima, classification report por clase, y resultados en consola + gráficos guardados.
+Si se usa `--evaluate`, al terminar se ejecuta la evaluación robusta de `training/evaluate.py`:
+
+- métricas por atributo y clase con **soporte explícito**, incluyendo clases con soporte 0 sin romper la matriz;
+- precision/recall/F1 por clase, macro-F1, balanced accuracy y exactitud global (solo filas con label conocido);
+- matriz de confusión fija de 3×3 y exactitud conjunta solo en registros con ambos labels;
+- calibración Brier/ECE y métricas de cobertura/abstenciones por umbral;
+- `select_threshold()` para elegir umbral en **validation** (minimiza error con cobertura objetivo);
+- exportación de `metrics.json` y matrices PNG (`confusion_matrix_time.png`, `confusion_matrix_weather.png`) con backend `Agg` sin `plt.show()` bloqueante cuando se indica `output_dir`.
 
 ### Scripts
 
@@ -557,6 +565,7 @@ Tests incluidos:
 | `test_splits.py` | Splits determinísticos sin fuga, soporte por clase y CLI split |
 | `test_capture.py` | Captura atómica, validación, timeout, reintentos, metadata y poda |
 | `test_dataset_manifest_training.py` | Generadores desde splits congelados y labels parciales |
+| `test_evaluate.py` | Métricas con clases ausentes, calibración, umbrales y export headless |
 | `test_common.py` | Helpers compartidos (labels, iteración de imágenes, preprocesado) |
 | `test_streamer.py` | Estados del stream, reconexión y redacción de logs |
 | `test_visualizer.py` | Overlay dentro del frame y modo headless |
