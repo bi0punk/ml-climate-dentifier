@@ -76,7 +76,7 @@ def test_assign_splits_keeps_groups_and_duplicate_hashes_together():
         _record(6, group="g5", light="day"),
     ]
     updated, summary = assign_splits(records, seed=7, test_size=0.34, val_size=0.33)
-    splits_by_group = {}
+    splits_by_group: dict[str, set[str]] = {}
     for r in updated:
         splits_by_group.setdefault(r["group_id"], set()).add(r["split"])
     assert all(len(splits) == 1 for splits in splits_by_group.values())

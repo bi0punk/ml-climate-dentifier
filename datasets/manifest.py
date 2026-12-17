@@ -11,6 +11,7 @@ import hashlib
 import os
 import re
 from datetime import UTC, datetime
+from typing import Any
 
 import cv2
 import numpy as np
@@ -311,7 +312,7 @@ def deduplicate_records(records):
 def validate_manifest_records(manifest_path, check_files=True):
     """Audita un manifest: duplicados, existencia y calidad de archivos."""
     records = read_manifest(manifest_path)
-    summary = {
+    summary: dict[str, Any] = {
         "records": len(records),
         "unique_sha256": len({r["sha256"] for r in records if r["sha256"]}),
         "duplicate_sha256": 0,

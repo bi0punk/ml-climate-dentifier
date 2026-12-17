@@ -10,7 +10,7 @@ import argparse
 import json
 import logging
 import os
-import subprocess
+import subprocess  # nosec B404 - ejecuta ffmpeg con lista de argumentos, sin shell
 import sys
 import time
 from datetime import UTC, datetime
@@ -87,7 +87,9 @@ def capture_once(
             tmp_path,
         ]
         try:
-            proc = subprocess.run(cmd, timeout=timeout, capture_output=True, text=True, check=False)
+            proc = subprocess.run(  # nosec B603 - binario fijo ffmpeg, argumentos en lista, sin shell
+                cmd, timeout=timeout, capture_output=True, text=True, check=False
+            )
             if proc.returncode != 0:
                 last_error = _sanitize_error(proc.stderr, url) or f"ffmpeg exit code {proc.returncode}"
             elif not os.path.exists(tmp_path) or os.path.getsize(tmp_path) == 0:

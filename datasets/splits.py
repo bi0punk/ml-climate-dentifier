@@ -38,8 +38,8 @@ def _leakage_components(records):
     """Agrupa índices que comparten ``group_id`` o ``sha256`` (union-find)."""
     n = len(records)
     parent = list(range(n))
-    by_group = {}
-    by_sha = {}
+    by_group: dict[str, int] = {}
+    by_sha: dict[str, int] = {}
     for i, record in enumerate(records):
         group = record.get("group_id") or f"__record_{i}"
         if group in by_group:
@@ -62,7 +62,7 @@ def _leakage_components(records):
 
 
 def _support_table(records):
-    support = {"time": {}, "weather": {}}
+    support: dict[str, dict[str, dict[str, int]]] = {"time": {}, "weather": {}}
     for record in records:
         split = record["split"]
         if split not in SPLITS:
@@ -91,8 +91,8 @@ def _missing_support(support):
 
 def validate_no_leakage(records):
     """Verifica que grupos y hashes no se repitan entre splits."""
-    group_splits = {}
-    sha_splits = {}
+    group_splits: dict[str, str] = {}
+    sha_splits: dict[str, str] = {}
     problems = []
     for record in records:
         split = record.get("split", "")
@@ -128,7 +128,7 @@ def assign_splits(records, *, seed=42, test_size=0.15, val_size=0.15):
 
     ok_records = [normalized[i] for i in ok_indices]
     components = _leakage_components(ok_records)
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # nosec B311 - muestreo reproducible de splits, no criptográfico
     rng.shuffle(components)
 
     n = len(ok_records)

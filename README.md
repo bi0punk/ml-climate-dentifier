@@ -562,7 +562,11 @@ Tests incluidos:
 | `test_visualizer.py` | Overlay dentro del frame y modo headless |
 | `test_scripts.py` | build_dataset (solo analyze) y label_captures con fixtures |
 
-Los tests no descargan pesos de ImageNet (`weights=None` en fixtures). CI —
+Los tests no descargan pesos de ImageNet (`weights=None` en fixtures). Los
+módulos nuevos (`datasets/`, `scripts/capture.py`) pasan `ruff`, `mypy` y
+`bandit`; las únicas excepciones `# nosec` justifican el muestreo reproducible
+de splits (no criptográfico) y la ejecución de `ffmpeg` con lista de argumentos
+sin shell. CI —
 GitHub Actions (`.github/workflows/ci.yml`) sobre Python 3.11, disparado en
 push/PR a `main`/`master`:
 
