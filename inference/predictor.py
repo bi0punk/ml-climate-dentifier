@@ -1,7 +1,6 @@
 import os
 
 import numpy as np
-from tensorflow.keras.models import load_model
 
 from common.data import decode_labels, preprocess_frame
 from common.model_manifest import load_manifest, validate_manifest
@@ -42,6 +41,8 @@ class Predictor:
                 )
         else:
             validate_manifest(manifest, config)
+
+        from tensorflow.keras.models import load_model
 
         self.model = load_model(model_path, compile=False)
         self.time_history = []

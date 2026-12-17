@@ -230,9 +230,21 @@ python app.py --record
 
 # Con archivo de configuración personalizado
 python app.py --config mi_config.yaml
+
+# Sin ventana GUI (servidor/headless), usando video/archivo como fuente
+python app.py --headless --source video.mp4 --max-frames 100
 ```
 
-Controles: tecla `q` para salir.
+Controles: tecla `q` para salir (modo GUI). El proceso maneja `SIGINT`/`SIGTERM`
+y libera cámara y grabador en un bloque `finally`. En modo `--headless` no se
+crea ninguna ventana OpenCV; `--source` permite probar con archivos de video o
+streams alternativos sin tocar `config.yaml`.
+
+**Estados del stream**: `STARTING` → `ONLINE` → `DEGRADED` (fallo de lectura) →
+`OFFLINE` (fallo de apertura). La reconexión es continua con backoff exponencial
++ jitter acotado (`camera.reconnect_delay` … `camera.max_reconnect_delay`), sin
+exponer credenciales en logs. Al reconectar se reinicia el historial temporal del
+`Predictor`.
 
 **Frame Skip**: con `frame_skip=5`, si la cámara entrega 30fps, solo se predice ~6fps, reduciendo el uso de CPU/GPU 5x.
 
@@ -240,7 +252,9 @@ Controles: tecla `q` para salir.
 
 **Abstención**: si la confianza suavizada es menor que `inference.confidence_threshold` (fracción `0.0–1.0`), el atributo se reporta como `unknown` con razón `low_confidence` en lugar de forzar una clase.
 
-**Reconexión Automática**: si el stream se cae, el `Streamer` intenta reconectar con exponential backoff: 1s → 2s → 4s → 8s ... hasta 60s máximo.
+**Reconexión Automática**: si el stream se cae, el `Streamer` lo intenta de forma continua con exponential backoff y jitter: 1s → 2s → 4s → 8s ... hasta 60s máximo. La señal de apagado interrumpe la espera de forma segura.
+
+**Grabación**: el `Visualizer` valida que el `VideoWriter` abra correctamente, usa el tamaño real del frame (sin deformar a la resolución de display), crea el directorio de salida si falta y clampa el overlay para que no se salga de la imagen.
 
 ### Model Type: single_6class vs dual_head
 
