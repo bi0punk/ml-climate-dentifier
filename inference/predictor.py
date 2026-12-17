@@ -2,6 +2,7 @@ import numpy as np
 from tensorflow.keras.models import load_model
 
 from common.data import decode_labels, preprocess_frame
+from common.preprocessing import resolve_roi
 
 
 class Predictor:
@@ -15,12 +16,14 @@ class Predictor:
         self.smoothing_window = config["inference"]["smoothing_window"]
         self.confidence_threshold = config["inference"]["confidence_threshold"]  # vulture: ignore
         self.model_type = config["model"].get("type", "single_6class")
+        self.roi = resolve_roi(config.get("crop"))
 
         self.time_history = []
         self.weather_history = []
 
     def preprocess(self, frame):
-        return preprocess_frame(frame, self.input_size)[None]
+        roi = getattr(self, "roi", None)
+        return preprocess_frame(frame, self.input_size, roi=roi)[None]
 
     def predict(self, frame):
         x = self.preprocess(frame)

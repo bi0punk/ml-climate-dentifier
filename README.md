@@ -81,15 +81,33 @@ Esto permite usar **todas las imágenes disponibles** sin necesidad de tener amb
 ```mermaid
 flowchart TD
     CAM[Cámara IP HTTP/RTSP] --> STR[Streamer.read<br/>reconexión exponencial 1s a 60s]
-    STR --> CROP[Recorte opcional<br/>mitad inferior del frame]
-    CROP --> SKIP{¿frame_skip?}
-    SKIP -->|sí| PRED[Predictor.predict<br/>CNN dual-head]
+    STR --> SKIP{¿frame_skip?}
+    SKIP -->|sí| PRED[Predictor.predict<br/>ROI + RGB + CNN dual-head]
     SKIP -->|no| LAST[Usar última predicción]
     PRED --> SMOOTH[Smoothing temporal<br/>moda en ventana]
     LAST --> SMOOTH
     SMOOTH --> VIZ[Visualizer.draw<br/>overlay de texto]
     VIZ --> SHOW[cv2.imshow + VideoWriter opcional]
 ```
+
+### Contrato de preprocesado
+
+Entrenamiento e inferencia usan el mismo módulo compartido
+(`common/preprocessing.py`):
+
+- **Color**: las imágenes de disco se cargan en RGB y los frames de OpenCV se
+  convierten explícitamente de BGR a RGB antes de cualquier transformación.
+- **ROI**: si `crop.enabled` es `true`, se aplica el recorte configurado
+  (`crop.region: bottom_half`) tanto a las imágenes de entrenamiento como a los
+  frames en vivo. El `Predictor` aplica la ROI; `app.py` ya no recorta por su
+  cuenta.
+- **Tamaño**: ambas rutas redimensionan al mismo `model.input_size` con la misma
+  interpolación.
+- **Rango**: la entrada canónica del modelo es `float32` en `[0, 1]`.
+
+Existe un test de paridad (`tests/test_preprocessing.py`) que verifica que la
+misma imagen produce tensores equivalentes por la ruta offline y por la ruta de
+cámara.
 
 ### Backbone alternativo: MobileNetV2
 
@@ -249,6 +267,7 @@ Parámetros:
 
 | Flag | Default | Descripción |
 |------|---------|-------------|
+| `--config` | `config.yaml` | Configuración de la que se toman `model.input_size` y ROI (`crop`) |
 | `--data-dir` | `dataset` | Ruta al dataset raw |
 | `--model-dir` | `models` | Carpeta para guardar modelos |
 | `--backbone` | `cnn` | Arquitectura: `cnn` o `mobilenetv2` |

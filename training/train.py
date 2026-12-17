@@ -5,9 +5,11 @@ from datetime import datetime
 
 from tensorflow.keras.callbacks import CSVLogger, EarlyStopping, ModelCheckpoint, ReduceLROnPlateau
 
+from common.config import load_config
+from common.preprocessing import resolve_roi
 from training.dataset import create_splits, get_train_val_generators
 from training.evaluate import evaluate_model, plot_training_history
-from training.model import IMG_SIZE, compile_model, get_model
+from training.model import compile_model, get_model
 
 
 def train(args):
@@ -15,13 +17,23 @@ def train(args):
     print("ML Climate Dentifier - Training Pipeline v2")
     print("=" * 60)
 
-    train_gen, val_gen = get_train_val_generators(args.data_dir, batch_size=args.batch_size)
+    cfg = load_config(args.config)
+    img_size = cfg["model"]["input_size"]
+    roi = resolve_roi(cfg.get("crop"))
+
+    train_gen, val_gen = get_train_val_generators(
+        args.data_dir,
+        batch_size=args.batch_size,
+        img_size=img_size,
+        roi=roi,
+    )
 
     print(f"Train batches: {len(train_gen)}, Val batches: {len(val_gen)}")
     print(f"Model backbone: {args.backbone}")
+    print(f"Input size: {img_size}, ROI: {roi}")
     print(f"Batch size: {args.batch_size}, Epochs: {args.epochs}, LR: {args.learning_rate}")
 
-    model = get_model(backbone=args.backbone, input_shape=(IMG_SIZE, IMG_SIZE, 3))
+    model = get_model(backbone=args.backbone, input_shape=(img_size, img_size, 3))
     model = compile_model(model, learning_rate=args.learning_rate)
     model.summary()
 
@@ -71,7 +83,12 @@ def train(args):
     plot_training_history(history, save_path=os.path.join(model_dir, f"training_plot_{timestamp}.png"))
 
     if args.evaluate:
-        _, _, test_gen = create_splits(args.data_dir, batch_size=args.batch_size)
+        _, _, test_gen = create_splits(
+            args.data_dir,
+            batch_size=args.batch_size,
+            img_size=img_size,
+            roi=roi,
+        )
         evaluate_model(model, test_gen)
 
     config = vars(args)
@@ -84,6 +101,7 @@ def train(args):
 
 def main():
     parser = argparse.ArgumentParser(description="Train weather/time classifier v2")
+    parser.add_argument("--config", default=None, help="Path to config.yaml")
     parser.add_argument("--data-dir", default="dataset", help="Path to raw dataset")
     parser.add_argument("--model-dir", default="models", help="Where to save models")
     parser.add_argument("--backbone", default="cnn", choices=["cnn", "mobilenetv2"], help="Model architecture")

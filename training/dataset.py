@@ -66,7 +66,18 @@ def load_dataset(raw_dir=RAW_DIR, limit=None):
 
 
 class DualDataGenerator(Sequence):
-    def __init__(self, image_paths, time_labels, weather_labels, time_known, weather_known, batch_size=32, augment=False):
+    def __init__(
+        self,
+        image_paths,
+        time_labels,
+        weather_labels,
+        time_known,
+        weather_known,
+        batch_size=32,
+        augment=False,
+        img_size=IMG_SIZE,
+        roi=None,
+    ):
         self.image_paths = image_paths
         self.time_labels = time_labels
         self.weather_labels = weather_labels
@@ -74,6 +85,8 @@ class DualDataGenerator(Sequence):
         self.weather_known = weather_known
         self.batch_size = batch_size
         self.augment = augment
+        self.img_size = img_size
+        self.roi = roi
         self.n = len(image_paths)
         self.indices = np.arange(self.n)
         self.datagen = ImageDataGenerator(
@@ -95,14 +108,14 @@ class DualDataGenerator(Sequence):
         batch_indices = self.indices[start:end]
         batch_size = len(batch_indices)
 
-        X = np.zeros((batch_size, IMG_SIZE, IMG_SIZE, 3), dtype=np.float32)
+        X = np.zeros((batch_size, self.img_size, self.img_size, 3), dtype=np.float32)
         y_time = np.zeros((batch_size, len(TIME_LABELS)), dtype=np.float32)
         y_weather = np.zeros((batch_size, len(WEATHER_LABELS)), dtype=np.float32)
         w_time = np.zeros(batch_size, dtype=np.float32)
         w_weather = np.zeros(batch_size, dtype=np.float32)
 
         for i, idx in enumerate(batch_indices):
-            X[i] = preprocess_image(self.image_paths[idx])
+            X[i] = preprocess_image(self.image_paths[idx], img_size=self.img_size, roi=self.roi)
             y_time[i] = self.time_labels[idx]
             y_weather[i] = self.weather_labels[idx]
             w_time[i] = self.time_known[idx]
@@ -119,7 +132,18 @@ class DualDataGenerator(Sequence):
         np.random.shuffle(self.indices)
 
 
-def _make_generator(idx_list, images, time_labels, weather_labels, time_known, weather_known, augment, batch_size):
+def _make_generator(
+    idx_list,
+    images,
+    time_labels,
+    weather_labels,
+    time_known,
+    weather_known,
+    augment,
+    batch_size,
+    img_size=IMG_SIZE,
+    roi=None,
+):
     """Construye un DualDataGenerator sobre un subconjunto de índices."""
     return DualDataGenerator(
         image_paths=images[idx_list],
@@ -129,10 +153,21 @@ def _make_generator(idx_list, images, time_labels, weather_labels, time_known, w
         weather_known=weather_known[idx_list],
         augment=augment,
         batch_size=batch_size,
+        img_size=img_size,
+        roi=roi,
     )
 
 
-def create_splits(raw_dir=RAW_DIR, test_size=0.15, val_size=0.15, random_state=42, batch_size=32, limit=None):
+def create_splits(
+    raw_dir=RAW_DIR,
+    test_size=0.15,
+    val_size=0.15,
+    random_state=42,
+    batch_size=32,
+    limit=None,
+    img_size=IMG_SIZE,
+    roi=None,
+):
     images, time_labels, weather_labels, time_known, weather_known = load_dataset(raw_dir, limit=limit)
 
     idx = np.arange(len(images))
@@ -140,15 +175,27 @@ def create_splits(raw_dir=RAW_DIR, test_size=0.15, val_size=0.15, random_state=4
     train_idx, val_idx = train_test_split(train_idx, test_size=val_size / (1 - test_size), random_state=random_state)
 
     return (
-        _make_generator(train_idx, images, time_labels, weather_labels, time_known, weather_known,
-                        augment=True, batch_size=batch_size),
-        _make_generator(val_idx, images, time_labels, weather_labels, time_known, weather_known,
-                        augment=False, batch_size=batch_size),
-        _make_generator(test_idx, images, time_labels, weather_labels, time_known, weather_known,
-                        augment=False, batch_size=batch_size),
+        _make_generator(
+            train_idx, images, time_labels, weather_labels, time_known, weather_known,
+            augment=True, batch_size=batch_size, img_size=img_size, roi=roi,
+        ),
+        _make_generator(
+            val_idx, images, time_labels, weather_labels, time_known, weather_known,
+            augment=False, batch_size=batch_size, img_size=img_size, roi=roi,
+        ),
+        _make_generator(
+            test_idx, images, time_labels, weather_labels, time_known, weather_known,
+            augment=False, batch_size=batch_size, img_size=img_size, roi=roi,
+        ),
     )
 
 
-def get_train_val_generators(raw_dir=RAW_DIR, batch_size=32, limit=None):
-    train_gen, val_gen, _ = create_splits(raw_dir, batch_size=batch_size, limit=limit)
+def get_train_val_generators(raw_dir=RAW_DIR, batch_size=32, limit=None, img_size=IMG_SIZE, roi=None):
+    train_gen, val_gen, _ = create_splits(
+        raw_dir,
+        batch_size=batch_size,
+        limit=limit,
+        img_size=img_size,
+        roi=roi,
+    )
     return train_gen, val_gen

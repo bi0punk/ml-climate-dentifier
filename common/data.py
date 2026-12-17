@@ -11,6 +11,8 @@ import os
 
 import numpy as np
 
+from common.preprocessing import preprocess_frame as preprocess_frame
+from common.preprocessing import preprocess_image as preprocess_image
 from constants import (
     IMG_SIZE as IMG_SIZE,
 )
@@ -76,29 +78,6 @@ def decode_labels(config=None):
         "weather": weather_labels,
         "img_size": img_size,
     }
-
-
-def preprocess_image(path, img_size=IMG_SIZE):
-    """Carga una imagen desde disco, la reescala y normaliza a [0, 1].
-
-    Usado por el pipeline de entrenamiento (Sequence).
-    """
-    from tensorflow.keras.preprocessing.image import img_to_array, load_img
-
-    img = load_img(path, target_size=(img_size, img_size))
-    return img_to_array(img) / 255.0
-
-
-def preprocess_frame(frame, img_size=IMG_SIZE):
-    """Preprocesa un frame (numpy array BGR) a entrada del modelo.
-
-    Usado por el predictor en tiempo real.
-    """
-    import cv2
-    from tensorflow.keras.preprocessing.image import img_to_array
-
-    img = cv2.resize(frame, (img_size, img_size))
-    return img_to_array(img) / 255.0
 
 
 def onehot(idx, size):
