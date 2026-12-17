@@ -3,7 +3,7 @@ import os
 import numpy as np
 from sklearn.model_selection import train_test_split
 from tensorflow.keras.preprocessing.image import ImageDataGenerator
-from tensorflow.keras.utils import Sequence
+from tensorflow.keras.utils import PyDataset
 
 from common.data import (
     IMG_SIZE,
@@ -65,7 +65,7 @@ def load_dataset(raw_dir=RAW_DIR, limit=None):
     )
 
 
-class DualDataGenerator(Sequence):
+class DualDataGenerator(PyDataset):
     def __init__(
         self,
         image_paths,
@@ -78,6 +78,7 @@ class DualDataGenerator(Sequence):
         img_size=IMG_SIZE,
         roi=None,
     ):
+        super().__init__()
         self.image_paths = image_paths
         self.time_labels = time_labels
         self.weather_labels = weather_labels
@@ -111,22 +112,16 @@ class DualDataGenerator(Sequence):
         X = np.zeros((batch_size, self.img_size, self.img_size, 3), dtype=np.float32)
         y_time = np.zeros((batch_size, len(TIME_LABELS)), dtype=np.float32)
         y_weather = np.zeros((batch_size, len(WEATHER_LABELS)), dtype=np.float32)
-        w_time = np.zeros(batch_size, dtype=np.float32)
-        w_weather = np.zeros(batch_size, dtype=np.float32)
 
         for i, idx in enumerate(batch_indices):
             X[i] = preprocess_image(self.image_paths[idx], img_size=self.img_size, roi=self.roi)
             y_time[i] = self.time_labels[idx]
             y_weather[i] = self.weather_labels[idx]
-            w_time[i] = self.time_known[idx]
-            w_weather[i] = self.weather_known[idx]
 
         if self.datagen is not None:
             X = self.datagen.flow(X, shuffle=False, batch_size=batch_size)[0]
 
-        return (X,
-                {"time": y_time, "weather": y_weather},
-                {"time": w_time, "weather": w_weather})
+        return X, {"time": y_time, "weather": y_weather}
 
     def on_epoch_end(self):  # vulture: ignore
         np.random.shuffle(self.indices)

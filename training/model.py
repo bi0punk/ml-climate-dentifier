@@ -13,7 +13,9 @@ from tensorflow.keras.layers import (
 from tensorflow.keras.optimizers import Adam
 
 from common.data import IMG_SIZE, TIME_LABELS, WEATHER_LABELS
-from training.losses import MaskedCategoricalAccuracy, MaskedCategoricalCrossentropy
+from training.losses import MaskedCategoricalAccuracy as MaskedCategoricalAccuracy
+from training.losses import MaskedCategoricalCrossentropy as MaskedCategoricalCrossentropy
+from training.losses import masked_categorical_crossentropy as masked_categorical_crossentropy
 
 NUM_TIME = len(TIME_LABELS)
 NUM_WEATHER = len(WEATHER_LABELS)

@@ -100,15 +100,16 @@ def test_dual_data_generator():
         )
 
         assert len(gen) >= 1
-        X, y, w = gen[0]
+        X, y = gen[0]
         assert X.shape[0] <= 4
         assert X.shape[1:] == (150, 150, 3)
         assert "time" in y
         assert "weather" in y
-        assert "time" in w
-        assert "weather" in w
         assert y["time"].shape[1] == len(TIME_LABELS)
         assert y["weather"].shape[1] == len(WEATHER_LABELS)
+        # Las etiquetas desconocidas son filas one-hot todo-cero (no clase 0 forzada)
+        assert np.any(y["time"].sum(axis=1) == 0)
+        assert np.any(y["weather"].sum(axis=1) == 0)
 
 
 def test_dual_data_generator_shuffles_on_epoch_end():
@@ -137,11 +138,12 @@ def test_dual_data_generator_augment_keeps_shapes():
             images, time_labels, weather_labels, time_known, weather_known,
             batch_size=4, augment=True,
         )
-        X, y, w = gen[0]
+        X, y = gen[0]
         assert X.shape[0] <= 4
         assert X.shape[1:] == (150, 150, 3)
         # La augmentación aplica roto/zoom/brightness pero mantiene el rango
         assert X.dtype == np.float32
+        assert set(y.keys()) == {"time", "weather"}
 
 
 def test_create_splits():
@@ -153,10 +155,9 @@ def test_create_splits():
         assert len(val_gen) >= 1
         assert len(test_gen) >= 1
 
-        X, y, w = val_gen[0]
+        X, y = val_gen[0]
         assert X.shape[1:] == (150, 150, 3)
         assert set(y.keys()) == {"time", "weather"}
-        assert set(w.keys()) == {"time", "weather"}
 
 
 def test_create_splits_reproducible():
@@ -165,8 +166,16 @@ def test_create_splits_reproducible():
         splits1 = create_splits(tmpdir, random_state=42)
         splits2 = create_splits(tmpdir, random_state=42)
         assert len(splits1) == len(splits2) == 3
-        for gen1, gen2 in zip(splits1, splits2):
-            assert np.array_equal(gen1.indices, gen2.indices)
+        for gen1, gen2 in zip(splits1, splits2, strict=True):
+            assert sorted(gen1.image_paths.tolist()) == sorted(gen2.image_paths.tolist())
+
+
+def test_create_splits_respects_img_size_and_roi():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        create_dummy_dataset(tmpdir)
+        train_gen, _, _ = create_splits(tmpdir, batch_size=4, img_size=64, roi="bottom_half")
+        X, _ = train_gen[0]
+        assert X.shape[1:] == (64, 64, 3)
 
 
 def test_load_dataset_limit_per_class():
