@@ -236,7 +236,9 @@ Controles: tecla `q` para salir.
 
 **Frame Skip**: con `frame_skip=5`, si la cámara entrega 30fps, solo se predice ~6fps, reduciendo el uso de CPU/GPU 5x.
 
-**Smoothing Temporal**: filtro de **moda** sobre una ventana deslizante de las últimas N predicciones, estabilizando el resultado.
+**Smoothing Temporal**: promedio de las **distribuciones de probabilidad** sobre una ventana deslizante de las últimas N predicciones. La etiqueta y confianza mostradas se derivan de la distribución suavizada (no de una moda con la confianza del frame actual). Ante reconexión se reinicia el historial.
+
+**Abstención**: si la confianza suavizada es menor que `inference.confidence_threshold` (fracción `0.0–1.0`), el atributo se reporta como `unknown` con razón `low_confidence` en lugar de forzar una clase.
 
 **Reconexión Automática**: si el stream se cae, el `Streamer` intenta reconectar con exponential backoff: 1s → 2s → 4s → 8s ... hasta 60s máximo.
 
@@ -388,8 +390,8 @@ La imagen usa `python:3.10-slim` e incluye OpenCV con soporte ffmpeg.
 | `model.type` | string | `"dual_head"` | Formato: `single_6class` o `dual_head` |
 | `model.allow_legacy` | bool | `false` | Permitir modelos legacy sin manifest (solo migración) |
 | `inference.frame_skip` | int | `5` | Predecir cada N frames |
-| `inference.smoothing_window` | int | `5` | Ventana para filtro de moda |
-| `inference.confidence_threshold` | float | `0.0` | Confianza mínima para mostrar |
+| `inference.smoothing_window` | int | `5` | Ventana para el suavizado de probabilidades |
+| `inference.confidence_threshold` | float | `0.0` | Confianza mínima (`0.0–1.0`) antes de abstenerse con `unknown` |
 | `display.width` | int | `640` | Ancho de ventana de visualización |
 | `display.height` | int | `480` | Alto de ventana de visualización |
 | `display.font_scale` | float | `1.5` | Tamaño de fuente del overlay |

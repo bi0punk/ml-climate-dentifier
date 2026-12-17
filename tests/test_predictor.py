@@ -32,6 +32,7 @@ def _make_predictor():
     p.weather_labels = ["Clear", "Cloudy", "Partly Cloudy"]
     p.smoothing_window = 3
     p.confidence_threshold = 0.0
+    p.roi = None
     p.time_history = []
     p.weather_history = []
     return p
@@ -109,3 +110,54 @@ def test_preprocess_normalizes_to_01():
     assert out.dtype == np.float32
     assert float(out.max()) <= 1.0
     assert float(out.min()) >= 0.0
+
+
+def test_confidence_threshold_abstains():
+    p = _make_predictor()
+    p.confidence_threshold = 0.95
+
+    class FakeModel:
+        def predict(self, x, verbose=0):
+            return (np.array([[0.8, 0.1, 0.1]]), np.array([[0.1, 0.8, 0.1]]))
+
+    p.model = FakeModel()
+    p.model_type = "dual_head"
+
+    r = p.predict(_frame())
+    assert r["time_label"] == "unknown"
+    assert r["time_abstained"] is True
+    assert r["time_reason"] == "low_confidence"
+    assert r["time_confidence"] == pytest.approx(80.0)
+    assert r["weather_label"] == "unknown"
+
+
+def test_reset_clears_temporal_history():
+    p = _make_predictor()
+
+    class FakeModel:
+        def predict(self, x, verbose=0):
+            return (np.array([[0.9, 0.05, 0.05]]), np.array([[0.1, 0.8, 0.1]]))
+
+    p.model = FakeModel()
+    p.model_type = "dual_head"
+    p.predict(_frame())
+    assert len(p.time_history) == 1
+    p.reset()
+    assert p.time_history == []
+    assert p.weather_history == []
+
+
+def test_single_6class_probs_are_renormalized():
+    p = _make_predictor()
+
+    class FakeModel:
+        def predict(self, x, verbose=0):
+            return np.array([[0.2, 0.4, 0.2, 0.1, 0.1, 0.4]])
+
+    p.model = FakeModel()
+    p.model_type = "single_6class"
+    r = p.predict(_frame())
+    assert sum(r["time_probs"]) == pytest.approx(1.0)
+    assert sum(r["weather_probs"]) == pytest.approx(1.0)
+    assert r["time_label"] == "Evening"
+    assert r["weather_label"] == "Partly Cloudy"
