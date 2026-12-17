@@ -1,32 +1,38 @@
+# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
 dist/
 build/
-.env
 .venv/
 env/
 venv/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
 .vscode/
 .idea/
 .DS_Store
+
+# Secretos / configuración local
+.env
+
+# Logs y bases de datos locales
 *.log
 *.db
 *.sqlite3
-*.zip
-*.json
-*.jsonl
-*.h5
-*.pt
-*.gguf
-*.png
-*.jpg
-*.jpeg
-*.csv
+
+# Datasets, modelos y artefactos generados
 data/
+dataset/
+captures/
+models/
 outputs/
+runs/
 snapshots/
 instance/
+*.zip
 *.h5
+*.keras
+*.pt
+*.gguf

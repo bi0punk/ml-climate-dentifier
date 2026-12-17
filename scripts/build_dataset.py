@@ -1,24 +1,12 @@
 import argparse
-import json
 import os
-import shutil
 import sys
-from collections import defaultdict
-from contextlib import suppress
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from common.data import (
-    TIME_DIR_MAP,
-    TIME_LABELS,
-    WEATHER_DIR_MAP,
-    WEATHER_LABELS,
-    image_count,
-    iter_images,
-)
+from common.data import image_count
 
 RAW_DIR = "dataset"
-PROCESSED_DIR = "data/processed"
 
 
 def analyze_dataset(raw_dir):
@@ -31,51 +19,25 @@ def analyze_dataset(raw_dir):
 
 
 def build_combined_dataset(raw_dir, output_dir, symlink=True, limit=None):
-    os.makedirs(output_dir, exist_ok=True)
-    link_fn = os.symlink if symlink else shutil.copy2
+    """Deshabilitado: no se pueden inventar etiquetas combinadas.
 
-    combined = defaultdict(list)
-
-    for time_label, time_dir in TIME_DIR_MAP.items():
-        time_path = os.path.join(raw_dir, time_dir)
-        if not os.path.isdir(time_path):
-            continue
-        for image_path in iter_images(time_path, limit=limit):
-            for weather_label in WEATHER_LABELS:
-                combined[f"{time_label}_{weather_label}"].append(image_path)
-
-    for weather_label, weather_dir in WEATHER_DIR_MAP.items():
-        weather_path = os.path.join(raw_dir, weather_dir)
-        if not os.path.isdir(weather_path):
-            continue
-        for image_path in iter_images(weather_path, limit=limit):
-            for time_label in TIME_LABELS:
-                combined[f"{time_label}_{weather_label}"].append(image_path)
-
-    for class_name, file_paths in combined.items():
-        class_dir = os.path.join(output_dir, class_name)
-        os.makedirs(class_dir, exist_ok=True)
-        added: set[str] = set()
-        for src_path in file_paths:
-            base = os.path.basename(src_path)
-            dest = os.path.join(class_dir, base)
-            if base in added:
-                name, ext = os.path.splitext(base)
-                dest = os.path.join(class_dir, f"{name}_{len(added)}{ext}")
-            with suppress(FileExistsError):
-                link_fn(src_path, dest)
-            added.add(os.path.basename(dest))
-
-    return {k: len(v) for k, v in combined.items()}
+    Cada imagen del dataset actual tiene como máximo un atributo etiquetado
+    (tiempo O clima). Duplicarla en las 3 combinaciones del otro atributo crea
+    etiquetas falsas mutuamente excluyentes. La exportación combinada solo será
+    válida cuando exista un manifest con etiquetas confirmadas para ambos
+    atributos (ver roadmap de Data Foundation).
+    """
+    raise ValueError(
+        "build_combined_dataset está deshabilitado: no se pueden generar "
+        "etiquetas combinadas a partir de imágenes con un solo atributo conocido. "
+        "Usa --analyze para inspeccionar el dataset con etiquetas parciales."
+    )
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build combined time+weather dataset")
+    parser = argparse.ArgumentParser(description="Analyze raw time/weather dataset directories")
     parser.add_argument("--raw-dir", default=RAW_DIR)
-    parser.add_argument("--output-dir", default=PROCESSED_DIR)
-    parser.add_argument("--copy", action="store_true", help="Copy instead of symlink")
     parser.add_argument("--analyze", action="store_true", help="Only analyze, don't build")
-    parser.add_argument("--limit", type=int, default=None, help="Max images per class (dev/testing)")
     args = parser.parse_args()
 
     stats = analyze_dataset(args.raw_dir)
@@ -90,29 +52,12 @@ def main():
     if args.analyze:
         return
 
-    print("\nBuilding combined dataset...")
-    class_counts = build_combined_dataset(args.raw_dir, args.output_dir, symlink=not args.copy, limit=args.limit)
-
-    print("\n" + "=" * 50)
-    print("Combined Dataset Classes")
-    print("=" * 50)
-    for cls, count in sorted(class_counts.items()):
-        print(f"  {cls:30s}: {count:5d} images")
-    total_combined = sum(class_counts.values())
-    print(f"  {'TOTAL':30s}: {total_combined:5d} images")
-
-    info = {
-        "time_labels": TIME_LABELS,
-        "weather_labels": WEATHER_LABELS,
-        "classes": list(class_counts.keys()),
-        "class_counts": class_counts,
-        "total_images": total_combined,
-    }
-    with open(os.path.join(args.output_dir, "dataset_info.json"), "w") as f:
-        json.dump(info, f, indent=2)
-
-    print(f"\nDataset saved to {args.output_dir}/")
-    print("Use --copy to copy files instead of symlinks")
+    print(
+        "\nLa exportación a clases combinadas está deshabilitada para evitar "
+        "etiquetas falsas. Usa --analyze o migra al manifest de dataset.",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
 
 
 if __name__ == "__main__":

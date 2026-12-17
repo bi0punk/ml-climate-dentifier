@@ -8,7 +8,7 @@ contrato al arrancar para evitar cargar un modelo incompatible en silencio.
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from common.preprocessing import resolve_roi
 
@@ -63,7 +63,7 @@ def build_manifest(
             },
         ],
         "seed": seed,
-        "created_at": created_at or datetime.now(timezone.utc).isoformat(),
+        "created_at": created_at or datetime.now(UTC).isoformat(),
     }
 
 

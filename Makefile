@@ -1,8 +1,11 @@
-.PHONY: run train test docker-build docker-run clean
+.PHONY: run run-headless run-record train train-mobilenetv2 train-evaluate dataset-analyze label-captures test lint docker-build docker-run clean
 
 # Run inference
 run:
 	python app.py
+
+run-headless:
+	python app.py --headless
 
 # Run with recording
 run-record:
@@ -18,26 +21,28 @@ train-mobilenetv2:
 train-evaluate:
 	python -m training.train --evaluate
 
-# Build dataset
-dataset:
-	python scripts/build_dataset.py
-
+# Dataset inspection (combined export is disabled to avoid fake labels)
 dataset-analyze:
 	python scripts/build_dataset.py --analyze
+
+dataset: dataset-analyze
 
 label-captures:
 	python scripts/label_captures.py
 
-# Test
+# Test / quality
 test:
 	python -m pytest tests/ -v
+
+lint:
+	ruff check .
 
 # Docker
 docker-build:
 	docker build -t ml-climate-dentifier .
 
 docker-run:
-	docker run --rm --device=/dev/video0:/dev/video0 ml-climate-dentifier
+	docker run --rm -e RTSP_URL="$${RTSP_URL}" ml-climate-dentifier
 
 # Utils
 clean:

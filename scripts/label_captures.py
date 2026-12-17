@@ -4,21 +4,23 @@ import os
 import shutil
 from datetime import datetime
 
+from constants import TIME_DIR_MAP
+
 CAPTURES_DIR = "captures"
 OUTPUT_DIR = "data/captures_labeled"
 
+
 def infer_time_of_day(hour):
-    if 6 <= hour < 12 or 12 <= hour < 18:
+    if 6 <= hour < 18:
         return "day"
-    elif 18 <= hour < 21:
+    if 18 <= hour < 21:
         return "evening"
-    else:
-        return "night"
+    return "night"
 
 
 def process_captures(captures_dir, output_dir, copy=False):
     os.makedirs(output_dir, exist_ok=True)
-    stats = {"day": 0, "evening": 0, "night": 0, "unknown": 0, "skipped": 0}
+    stats = {"day": 0, "evening": 0, "night": 0, "unknown": 0, "skipped": 0, "collisions": 0}
 
     for fname in os.listdir(captures_dir):
         if not fname.lower().endswith((".jpg", ".jpeg", ".png")):
@@ -26,22 +28,33 @@ def process_captures(captures_dir, output_dir, copy=False):
             continue
 
         try:
-            ts_part = fname.replace("capture_", "").replace(".jpg", "").replace(".jpeg", "").replace(".png", "")
+            stem = os.path.splitext(fname)[0]
+            ts_part = stem[len("capture_") :] if stem.startswith("capture_") else stem
             dt = datetime.strptime(ts_part, "%Y%m%d_%H%M%S")
             time_label = infer_time_of_day(dt.hour)
         except (ValueError, IndexError):
             stats["unknown"] += 1
             continue
 
-        time_dir = os.path.join(output_dir, time_label)
+        time_dir = os.path.join(output_dir, TIME_DIR_MAP[time_label])
         os.makedirs(time_dir, exist_ok=True)
 
-        src = os.path.join(captures_dir, fname)
+        src = os.path.abspath(os.path.join(captures_dir, fname))
         dst = os.path.join(time_dir, fname)
+
         if copy:
+            if os.path.lexists(dst) and os.path.samefile(src, dst):
+                stats["collisions"] += 1
+                continue
             shutil.copy2(src, dst)
         else:
-            if not os.path.exists(dst):
+            if os.path.lexists(dst):
+                if os.path.islink(dst) and os.path.realpath(dst) == os.path.realpath(src):
+                    pass  # ya enlazado correctamente (idempotente)
+                else:
+                    stats["collisions"] += 1
+                    continue
+            else:
                 os.symlink(src, dst)
 
         stats[time_label] += 1
@@ -63,7 +76,8 @@ def main():
     print("=" * 50)
     for k, v in stats.items():
         print(f"  {k:15s}: {v:5d}")
-    print(f"  {'TOTAL':15s}: {sum(v for k, v in stats.items() if k != 'skipped'):5d}")
+    labeled = sum(stats[k] for k in ("day", "evening", "night"))
+    print(f"  {'TOTAL':15s}: {labeled:5d}")
 
     with open(os.path.join(args.output_dir, "label_stats.json"), "w") as f:
         json.dump(stats, f, indent=2)

@@ -2,7 +2,7 @@
 
 Clasificador de clima y momento del día desde una cámara IP en tiempo real. Clasifica el momento del día (Day/Evening/Night) y el clima (Clear/Cloudy/Partly Cloudy) usando una CNN de doble cabeza con TensorFlow/Keras.
 
-[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python)](https://python.org)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python)](https://python.org)
 [![TensorFlow](https://img.shields.io/badge/TensorFlow-2.x-FF6F00?logo=tensorflow)](https://tensorflow.org)
 [![OpenCV](https://img.shields.io/badge/OpenCV-4.x-5C3EE8?logo=opencv)](https://opencv.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -73,14 +73,19 @@ del lote (`sum(mask * CE) / max(sum(mask), 1)`), evitando diluir el gradiente en
 lotes con pocas etiquetas de clima. `MaskedCategoricalAccuracy` hace lo mismo
 para las métricas: las muestras sin etiqueta no cuentan como clase 0.
 
-### Sample-Weight Masking
+### Masking de etiquetas parciales
 
-Para entrenar con datos parcialmente etiquetados:
+Para entrenar con datos parcialmente etiquetados, el `DualDataGenerator` emite
+un one-hot todo-cero para el atributo desconocido (p. ej., una imagen de
+`dataset/day/` tiene `time_label` conocido y `weather_label` desconocido):
 
-- Imágenes de `dataset/day/`: `weight_time=1.0`, `weight_weather=0.0` → solo contribuyen a la pérdida de tiempo.
-- Imágenes de `dataset/clear/`: `weight_time=0.0`, `weight_weather=1.0` → solo contribuyen a la pérdida de clima.
+- Imágenes de `dataset/day/`: solo contribuyen a la pérdida/métrica de tiempo.
+- Imágenes de `dataset/clear/`: solo contribuyen a la pérdida/métrica de clima.
 
-Esto permite usar **todas las imágenes disponibles** sin necesidad de tener ambas etiquetas.
+`MaskedCategoricalCrossentropy` y `MaskedCategoricalAccuracy` interpretan la fila
+todo-cero como "desconocido" y la excluyen, permitiendo usar **todas las
+imágenes disponibles** sin necesidad de tener ambas etiquetas. El generador es un
+`PyDataset` que devuelve `(X, y_dict)`; no se pasa `sample_weight` a `fit()`.
 
 ### Pipeline de inferencia en vivo
 
@@ -127,7 +132,7 @@ Usa MobileNetV2 pre-entrenado en ImageNet como feature extractor (convolutional 
 
 | Paquete | Versión | Propósito |
 |---------|---------|-----------|
-| `tensorflow` | 2.x (>=2.20) | Entrenamiento e inferencia del modelo |
+| `tensorflow` | 2.20–2.22 | Entrenamiento e inferencia del modelo |
 | `opencv-python` | 4.x | Captura de video, procesamiento, visualización |
 | `numpy` | 2.x | Operaciones numéricas |
 | `matplotlib` | 3.x | Gráficas de entrenamiento |
@@ -146,11 +151,14 @@ ml-climate-dentifier/
 ├── constants.py
 ├── common/                     # Helpers compartidos (training + inference + scripts)
 │   ├── __init__.py
-│   ├── config.py               # Carga YAML + overrides de .env
-│   └── data.py                 # Labels, iteración de imágenes, preprocesado
+│   ├── config.py               # Carga/validación YAML + overrides de .env
+│   ├── data.py                 # Labels, iteración de imágenes, re-export de preprocesado
+│   ├── model_manifest.py       # Contrato sidecar de modelos (.manifest.json)
+│   ├── preprocessing.py        # Contrato RGB/ROI/resize único train+inferencia
+│   └── security.py             # Redacción de credenciales en URLs
 ├── requirements.txt            # Dependencias Python
 ├── pyproject.toml              # Metadata del proyecto + pytest/ruff/mypy/vulture config
-├── Dockerfile                  # Imagen Docker lista para deploy (python:3.10-slim)
+├── Dockerfile                  # Imagen Docker headless no-root (python:3.11-slim)
 ├── Makefile                    # Comandos comunes (run, train, test, docker)
 ├── inference/                  # Paquete de inferencia en vivo
 │   ├── __init__.py
@@ -161,21 +169,27 @@ ml-climate-dentifier/
 ├── training/                   # Paquete de entrenamiento
 │   ├── __init__.py
 │   ├── model.py                # Arquitectura CNN / MobileNetV2 dual-head
+│   ├── losses.py               # Pérdida/métrica enmascaradas para labels parciales
 │   ├── dataset.py              # DualDataGenerator con sample-weight masking
-│   ├── train.py                # Loop de entrenamiento con callbacks
+│   ├── train.py                # Loop de entrenamiento con callbacks y manifest
 │   └── evaluate.py             # Matrices de confusión, classification reports
 ├── scripts/                    # Utilidades
-│   ├── build_dataset.py        # Combina directorios time+weather en 9 clases
-│   ├── label_captures.py       # Etiqueta captures/ por timestamp
-│   └── capture.sh              # Captura periódica de frames via ffmpeg
+│   ├── build_dataset.py        # Solo analiza el dataset raw (export combinado deshabilitado)
+│   ├── label_captures.py       # Etiqueta captures/ por timestamp (symlinks absolutos)
+│   └── capture.sh              # Captura periódica atómica y verificada via ffmpeg
 ├── tests/                      # Suite de tests (pytest)
 │   ├── __init__.py
 │   ├── conftest.py             # sys.path para importar scripts/
 │   ├── test_common.py          # Tests de common/ (labels, imágenes, config)
-│   ├── test_config.py          # Tests del cargador de configuración
+│   ├── test_config.py          # Tests de validación de configuración
+│   ├── test_security.py        # Tests de redacción de credenciales
+│   ├── test_preprocessing.py   # Paridad offline/vivo y ROI
+│   ├── test_manifest.py        # Contrato de modelo (manifest)
 │   ├── test_dataset.py         # Tests del DualDataGenerator
-│   ├── test_model.py           # Tests de la arquitectura (shapes, outputs)
-│   ├── test_predictor.py       # Tests del predictor y smoothing
+│   ├── test_model.py           # Arquitectura, pérdida/métrica enmascaradas
+│   ├── test_predictor.py       # Smoothing, umbrales, abstención y reset
+│   ├── test_streamer.py        # Estados, reconexión y redacción
+│   ├── test_visualizer.py      # Overlay seguro y modo headless
 │   └── test_scripts.py         # Tests de scripts (build_dataset, label_captures)
 ├── models/                     # Modelos .keras entrenados + manifests (gitignored)
 ├── dataset/                    # Dataset RAW (gitignored)
@@ -189,7 +203,7 @@ ml-climate-dentifier/
 
 ### Requisitos
 
-- Python 3.9+.
+- Python 3.11+.
 - pip.
 - OpenCV (vía pip, pero necesita `libgl1` en Linux).
 - Opcional: GPU con CUDA para entrenar más rápido.
@@ -337,26 +351,26 @@ Si se usa `--evaluate`, al terminar se ejecuta matriz de confusión para tiempo 
 
 ### Scripts
 
-**build_dataset.py** — construye un dataset de 9 clases combinadas (`day_clear`, `evening_cloudy`, etc.) a partir de los directorios separados. Útil para entrenar un modelo de 9 clases en vez del dual-head.
+**build_dataset.py** — análisis del dataset raw. La exportación a 9 clases combinadas está **deshabilitada**: cada imagen histórica tiene como máximo un atributo etiquetado (tiempo O clima), por lo que duplicarla en las combinaciones del otro atributo inventaría etiquetas falsas. El script solo permite `--analyze`; cualquier intento de build termina con error explícito.
 
 ```bash
 python scripts/build_dataset.py --analyze     # análisis sin modificar archivos
-python scripts/build_dataset.py               # construir dataset combinado
-python scripts/build_dataset.py --copy        # copiar en vez de symlinks
-python scripts/build_dataset.py --raw-dir dataset --output-dir data/processed
+python scripts/build_dataset.py --raw-dir dataset --analyze
 ```
 
 **label_captures.py** — infiere el momento del día para las imágenes de `captures/` según el timestamp del nombre del archivo:
 
 - 06:00–18:00 → `day/`
 - 18:00–21:00 → `evening/`
-- 21:00–06:00 → `night/`
+- 21:00–06:00 → `night (Nightvision)/` (nombre compatible con `constants.TIME_DIR_MAP`)
+
+Los symlinks usan origen absoluto, por lo que resuelven correctamente desde `data/captures_labeled/`, y la reejecución es idempotente. Extensiones en mayúsculas (`.PNG`, `.JPG`) se parsean correctamente.
 
 ```bash
 python scripts/label_captures.py
 ```
 
-**capture.sh** — captura frames periódicamente de la cámara IP usando ffmpeg.
+**capture.sh** — captura frames periódicamente de la cámara IP usando ffmpeg. Escribe a un archivo temporal y solo renombra al destino si ffmpeg termina bien y el archivo no está vacío; si falla, reporta el error y limpia el temporal. La URL mostrada en consola redacta credenciales y el intervalo debe ser un entero positivo.
 
 ```bash
 ./scripts/capture.sh          # cada 3 minutos (default)
@@ -374,14 +388,19 @@ docker build -t ml-climate-dentifier .
 
 ```bash
 make docker-run
-# o manual (con cámara USB local):
+# o manual (headless por defecto):
 docker run --rm \
-  --device=/dev/video0:/dev/video0 \
   -e IP_CAMERA_URL="rtsp://..." \
+  -e MODEL_PATH="/app/models/weather_classifier.keras" \
+  -v "$PWD/models:/app/models:ro" \
   ml-climate-dentifier
 ```
 
-La imagen usa `python:3.10-slim` e incluye OpenCV con soporte ffmpeg.
+La imagen usa `python:3.11-slim`, ejecuta como usuario no root `appuser`, arranca
+en modo `--headless`, incluye `ffmpeg` y define un `HEALTHCHECK`. `.dockerignore`
+excluye `.env`, datasets, modelos y artefactos para no filtrarlos al contexto de
+build. El modelo y la configuración deben montarse o inyectarse por variables de
+entorno; el contenedor no necesita ni incluye credenciales en la imagen.
 
 ## Configuración
 
@@ -424,7 +443,7 @@ La imagen usa `python:3.10-slim` e incluye OpenCV con soporte ffmpeg.
 | Variable | Descripción | Ejemplo |
 |----------|-------------|---------|
 | `IP_CAMERA_URL` | URL del stream (sobreescribe config.yaml). Tiene prioridad sobre `RTSP_URL` | `rtsp://192.168.1.92:554/onvif1` |
-| `MODEL_PATH` | Ruta al modelo (sobreescribe config.yaml) | `models/mi_modelo.h5` |
+| `MODEL_PATH` | Ruta al modelo (sobreescribe config.yaml) | `models/mi_modelo.keras` |
 | `RTSP_URL` | URL completa con credenciales (alternativa a `IP_CAMERA_URL`) | `rtsp://user:pass@ip:554/stream` |
 | `RTSP_USER` / `RTSP_PASSWORD` | Credenciales que se insertan en `RTSP_URL` si aún no las incluye | `admin` / `pass` |
 
@@ -480,18 +499,27 @@ Tests incluidos:
 
 | Archivo | Lo que prueba |
 |---------|---------------|
-| `test_config.py` | Carga de config.yaml, override de env vars, configs personalizados |
-| `test_predictor.py` | Inicialización del predictor, lógica de smoothing |
+| `test_config.py` | Validación de config.yaml, overrides de env, defaults y errores accionables |
+| `test_security.py` | Redacción de credenciales en URLs |
+| `test_preprocessing.py` | Paridad offline/vivo, conversión RGB, ROI |
+| `test_manifest.py` | Creación, roundtrip y validación del manifest de modelo |
+| `test_predictor.py` | Smoothing probabilístico, umbrales, abstención y reset |
 | `test_dataset.py` | one-hot encoding, carga del dataset, shapes del generador |
-| `test_model.py` | Creación de modelo CNN/MobileNetV2, shapes de salida, sumas de softmax |
+| `test_model.py` | Arquitectura CNN/MobileNetV2, normalización, pérdida/métrica enmascaradas |
+| `test_training_smoke.py` | Fit real, guardado/carga `.keras`, manifest y `Predictor` end-to-end |
 | `test_common.py` | Helpers compartidos (labels, iteración de imágenes, preprocesado) |
-| `test_scripts.py` | build_dataset y label_captures con fixtures |
+| `test_streamer.py` | Estados del stream, reconexión y redacción de logs |
+| `test_visualizer.py` | Overlay dentro del frame y modo headless |
+| `test_scripts.py` | build_dataset (solo analyze) y label_captures con fixtures |
 
-CI — GitHub Actions (`.github/workflows/ci.yml`) sobre Python 3.11, disparado en push/PR a `main`/`master`:
+Los tests no descargan pesos de ImageNet (`weights=None` en fixtures). CI —
+GitHub Actions (`.github/workflows/ci.yml`) sobre Python 3.11, disparado en
+push/PR a `main`/`master`:
 
 - `ruff check .`.
 - `mypy .`, `bandit` y `vulture`.
-- Suite completa de tests (`pytest tests/ -q`).
+- Suite completa de tests (`pytest tests/ -q`) con `requirements.txt`.
+- `python -m compileall` y smoke de `docker build`.
 
 ## Dataset
 
@@ -511,7 +539,7 @@ CI — GitHub Actions (`.github/workflows/ci.yml`) sobre Python 3.11, disparado 
 
 Cada imagen tiene solo **un label conocido** (time O weather, no ambos). El `DualDataGenerator` asigna:
 
-- Para imágenes de `day/`, `evening/`, `night/`: `time_label` one-hot conocido, `weather_label` desconocido, `sample_weight = [1.0, 0.0]`.
+- Para imágenes de `day/`, `evening/`, `night (Nightvision)/`: `time_label` one-hot conocido, `weather_label` desconocido, `sample_weight = [1.0, 0.0]`.
 - Para imágenes de `clear/`, `cloudy/`, `partly_cloudy/`: `weather_label` one-hot conocido, `time_label` desconocido, `sample_weight = [0.0, 1.0]`.
 
 ## Modelos
@@ -528,18 +556,22 @@ tu propio modelo y apuntar `model.path` o `MODEL_PATH` a él.
 
 Compatibilidad:
 
-| Modelo | `config.yaml model.type` | Funciona con |
-|--------|--------------------------|--------------|
-| v1 (6 clases, softmax única) | `single_6class` | `app.py` |
-| v2 (dual-head, 2 salidas) | `dual_head` | `app.py`, `training/` |
+| Modelo | `config.yaml model.type` | Manifest | Funciona con |
+|--------|--------------------------|----------|--------------|
+| v1 (6 clases, softmax única) | `single_6class` | Opcional con `model.allow_legacy: true` | `app.py` |
+| v2 (dual-head, 2 salidas) | `dual_head` | Requerido (`<modelo>.manifest.json`) | `app.py`, `training/` |
 
 Para usar un modelo v2:
 
 ```yaml
 model:
-  path: "models/weather_classifier_20240710.h5"
+  path: "models/weather_classifier_20240710.keras"
   type: "dual_head"
+  allow_legacy: false
 ```
+
+Nota: un modelo v1 de 3 clases (solo tiempo) no es compatible con el contrato
+dual-head de 6 clases esperado por `single_6class`.
 
 ## Rendimiento esperado
 

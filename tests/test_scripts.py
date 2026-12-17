@@ -1,10 +1,12 @@
-import json
 import os
 import sys
 import tempfile
 
 import build_dataset
+import pytest
 from label_captures import infer_time_of_day, process_captures
+
+from constants import TIME_DIR_MAP
 
 
 def _make_dirs(root, names):
@@ -44,64 +46,13 @@ def test_analyze_dataset_ignores_non_images():
         assert stats["day"] == 1
 
 
-def test_build_combined_dataset_limit():
-    with tempfile.TemporaryDirectory() as tmp:
-        raw = os.path.join(tmp, "raw")
-        out = os.path.join(tmp, "out")
-        day_path = os.path.join(raw, "day")
-        os.makedirs(day_path, exist_ok=True)
-        for i in range(5):
-            with open(os.path.join(day_path, f"img{i}.jpg"), "wb") as f:
-                f.write(b"x")
-
-        counts = build_dataset.build_combined_dataset(raw, out, symlink=False, limit=2)
-        # solo 2 de 5 imágenes de day se propagan a cada clase de clima
-        assert counts["day_clear"] == 2
-        assert all(v == 2 for v in counts.values())
-
-
-def test_build_combined_dataset_symlink():
-    with tempfile.TemporaryDirectory() as tmp:
-        raw = os.path.join(tmp, "raw")
-        out = os.path.join(tmp, "out")
-        _make_dirs(raw, ["day", "evening", "night (Nightvision)", "clear", "cloudy", "partly_cloudy"])
-
-        counts = build_dataset.build_combined_dataset(raw, out, symlink=True)
-        expected = {f"{t}_{w}": 2 for t in ["day", "evening", "night"] for w in ["clear", "cloudy", "partly_cloudy"]}
-        assert counts == expected
-        # Los enlaces simbólicos apuntan a las fuentes
-        cls_dir = os.path.join(out, "day_clear")
-        assert os.path.islink(os.path.join(cls_dir, "sample.jpg"))
-
-
-def test_build_combined_dataset_copy():
+def test_build_combined_dataset_refuses_false_labels():
     with tempfile.TemporaryDirectory() as tmp:
         raw = os.path.join(tmp, "raw")
         out = os.path.join(tmp, "out")
         _make_dirs(raw, ["day", "clear"])
-        os.makedirs(os.path.join(raw, "day_extra"), exist_ok=True)
-        # añadimos un segundo fname para forzar dedupe dentro de day_*
-        with open(os.path.join(raw, "day_extra", "other.jpg"), "wb") as f:
-            f.write(b"x")
-
-        counts = build_dataset.build_combined_dataset(raw, out, symlink=False)
-        assert counts["day_clear"] >= 2
-        cls_dir = os.path.join(out, "day_clear")
-        assert os.path.exists(os.path.join(cls_dir, "sample.jpg"))
-        assert not os.path.islink(os.path.join(cls_dir, "sample.jpg"))
-
-
-def test_build_negative_class_counts():
-    """direcciones de clima producen clases para cada time_label."""
-    with tempfile.TemporaryDirectory() as tmp:
-        raw = os.path.join(tmp, "raw")
-        out = os.path.join(tmp, "out")
-        _make_dirs(raw, ["clear"])  # solo clima, sin time dirs
-        counts = build_dataset.build_combined_dataset(raw, out, symlink=False)
-        # 1 imagen clear -> 3 clases time (misma imagen)
-        assert counts == {
-            "day_clear": 1, "evening_clear": 1, "night_clear": 1,
-        }
+        with pytest.raises(ValueError, match="etiquetas combinadas"):
+            build_dataset.build_combined_dataset(raw, out, symlink=False)
 
 
 def test_main_analyze_prints_stats(capsys):
@@ -118,25 +69,19 @@ def test_main_analyze_prints_stats(capsys):
         assert "day" in out
 
 
-def test_main_build_writes_info_json():
+def test_main_build_is_disabled(capsys):
     with tempfile.TemporaryDirectory() as tmp:
         raw = os.path.join(tmp, "raw")
-        out = os.path.join(tmp, "out")
         _make_dirs(raw, ["day", "clear"])
         old = sys.argv
         try:
-            sys.argv = ["build_dataset.py", "--raw-dir", raw, "--output-dir", out, "--copy"]
-            build_dataset.main()
+            sys.argv = ["build_dataset.py", "--raw-dir", raw]
+            with pytest.raises(SystemExit) as exc:
+                build_dataset.main()
         finally:
             sys.argv = old
-
-        info_path = os.path.join(out, "dataset_info.json")
-        assert os.path.exists(info_path)
-        with open(info_path) as f:
-            info = json.load(f)
-        assert "classes" in info
-        assert "class_counts" in info
-        assert "day_clear" in info["classes"]
+        assert exc.value.code == 1
+        assert "deshabilitada" in capsys.readouterr().err
 
 
 # ---- label_captures ----
@@ -178,7 +123,10 @@ def test_process_captures_symlink():
         for label in {"day", "evening", "night"}:
             for fname in files:
                 if files[fname] == label:
-                    assert os.path.islink(os.path.join(out, label, fname))
+                    dst = os.path.join(out, TIME_DIR_MAP[label], fname)
+                    assert os.path.islink(dst)
+                    assert os.path.exists(dst)
+                    assert os.path.isabs(os.readlink(dst))
 
 
 def test_process_captures_copy_and_unknown():
@@ -200,3 +148,23 @@ def test_process_captures_copy_and_unknown():
         dst = os.path.join(out, "day", "capture_20260714_100000.jpg")
         assert os.path.exists(dst)
         assert not os.path.islink(dst)
+
+
+def test_process_captures_uppercase_extension_and_idempotent():
+    with tempfile.TemporaryDirectory() as tmp:
+        cap = os.path.join(tmp, "captures")
+        out = os.path.join(tmp, "out")
+        os.makedirs(cap)
+        fname = "capture_20260714_100000.PNG"
+        with open(os.path.join(cap, fname), "wb") as f:
+            f.write(b"\x89PNG")
+
+        first = process_captures(cap, out)
+        second = process_captures(cap, out)
+        assert first["day"] == 1
+        assert first["unknown"] == 0
+        assert second["day"] == 1
+        assert second["collisions"] == 0
+        dst = os.path.join(out, "day", fname)
+        assert os.path.islink(dst)
+        assert os.path.exists(dst)

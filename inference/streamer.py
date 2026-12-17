@@ -1,6 +1,6 @@
 import logging
 import os
-import random
+import secrets
 import time
 
 import cv2
@@ -86,7 +86,7 @@ class Streamer:
 
     def reconnect(self, stop_event=None):
         delay = min(self.reconnect_delay, self.max_delay)
-        jitter = random.uniform(0, delay * 0.1)
+        jitter = delay * 0.1 * (secrets.randbelow(1000) / 1000.0)
         wait = delay + jitter
         logger.warning("Reconnecting in %.1fs...", wait)
         if not self._sleep_with_shutdown(wait, stop_event=stop_event):

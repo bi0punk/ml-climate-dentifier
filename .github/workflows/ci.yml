@@ -36,5 +36,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install pytest pytest-cov numpy opencv-python matplotlib scikit-learn python-dotenv pyyaml seaborn Pillow tensorflow
+      - run: pip install -r requirements.txt pytest pytest-cov
+      - run: python -m compileall -q common inference training scripts app.py constants.py
       - run: pytest tests/ -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ml-climate-dentifier:ci .
