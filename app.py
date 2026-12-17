@@ -4,7 +4,8 @@ import sys
 
 import cv2
 
-from common.config import load_config
+from common.config import load_config, validate_runtime_config
+from common.security import redact_url
 from inference.predictor import Predictor
 from inference.streamer import Streamer
 from inference.visualizer import Visualizer
@@ -26,12 +27,13 @@ def parse_args():
 def main():
     args = parse_args()
     cfg = load_config(args.config)
+    validate_runtime_config(cfg)
 
     if args.record:
         cfg["record"]["enabled"] = True
 
     logger.info("Starting IP Camera Weather Classifier")
-    logger.info(f"Camera URL: {cfg['camera']['url']}")
+    logger.info(f"Camera URL: {redact_url(cfg['camera']['url'])}")
     logger.info(f"Model: {cfg['model']['path']}")
 
     streamer = Streamer(cfg)

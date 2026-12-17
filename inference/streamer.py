@@ -3,6 +3,8 @@ import time
 
 import cv2
 
+from common.security import redact_url
+
 logger = logging.getLogger(__name__)
 
 
@@ -21,7 +23,7 @@ class Streamer:
         import os
         os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = f"rtsp_transport;{transport}"
 
-        logger.info(f"Opening stream: {url}")
+        logger.info(f"Opening stream: {redact_url(url)}")
         self.cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
         if not self.cap or not self.cap.isOpened():
             logger.error("Failed to open stream")

@@ -376,6 +376,17 @@ Las variables de entorno **siempre tienen prioridad** sobre `config.yaml`. Los m
 no se incluyen en el repositorio (`models/` está gitignored): entrena o copia uno y ajusta
 `MODEL_PATH` o `model.path` antes de ejecutar `python app.py`.
 
+### Validación y seguridad de configuración
+
+- `load_config()` completa valores faltantes con el `config.yaml` base y valida tipos,
+  rangos y coherencia (`frame_skip >= 1`, `smoothing_window >= 1`,
+  `confidence_threshold` entre `0.0` y `1.0`, transporte `tcp`/`udp`, etiquetas sin
+  duplicados, etc.). Ante un error lanza `ConfigError` con el campo responsable.
+- Antes de abrir la cámara, `validate_runtime_config()` exige que `camera.url` esté
+  resuelta (sin placeholders `${...}`) y que `model.path` esté definido.
+- Los logs de cámara redactan credenciales embebidas en la URL
+  (`rtsp://usuario:clave@host/...` se muestra como `rtsp://***@host/...`).
+
 ## Tests / CI
 
 ```bash

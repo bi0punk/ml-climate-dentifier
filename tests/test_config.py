@@ -1,9 +1,16 @@
 import os
 import tempfile
 
+import pytest
 import yaml
 
-from common.config import DEFAULT_CONFIG_PATH, load_config
+from common.config import (
+    DEFAULT_CONFIG_PATH,
+    ConfigError,
+    load_config,
+    validate_config,
+    validate_runtime_config,
+)
 
 
 def test_default_config_exists():
@@ -93,10 +100,82 @@ def test_load_custom_config():
 
 
 def test_load_config_missing_file_raises():
-    import pytest
-
     with pytest.raises(FileNotFoundError):
         load_config("/nonexistent/config.yaml")
+
+
+def _write_yaml(tmpdir, name, content):
+    path = os.path.join(tmpdir, name)
+    with open(path, "w") as f:
+        f.write(content)
+    return path
+
+
+def test_load_config_empty_yaml_raises():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = _write_yaml(tmp, "empty.yaml", "")
+        with pytest.raises(ConfigError, match="vacío"):
+            load_config(path)
+
+
+def test_load_config_non_mapping_yaml_raises():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = _write_yaml(tmp, "list.yaml", "- a\n- b\n")
+        with pytest.raises(ConfigError, match="mapeo"):
+            load_config(path)
+
+
+def test_validate_config_rejects_bad_values():
+    cfg = load_config()
+    cfg["inference"]["frame_skip"] = 0
+    with pytest.raises(ConfigError, match="frame_skip"):
+        validate_config(cfg)
+
+    cfg = load_config()
+    cfg["inference"]["smoothing_window"] = 0
+    with pytest.raises(ConfigError, match="smoothing_window"):
+        validate_config(cfg)
+
+    cfg = load_config()
+    cfg["inference"]["confidence_threshold"] = 1.5
+    with pytest.raises(ConfigError, match="confidence_threshold"):
+        validate_config(cfg)
+
+    cfg = load_config()
+    cfg["camera"]["transport"] = "carrier-pigeon"
+    with pytest.raises(ConfigError, match="transport"):
+        validate_config(cfg)
+
+    cfg = load_config()
+    cfg["labels"]["time"] = ["day", "Day"]
+    with pytest.raises(ConfigError, match="duplicadas"):
+        validate_config(cfg)
+
+    cfg = load_config()
+    cfg["camera"]["width"] = "640"
+    with pytest.raises(ConfigError, match="width"):
+        validate_config(cfg)
+
+
+def test_validate_runtime_config_requires_resolved_url(monkeypatch):
+    monkeypatch.delenv("IP_CAMERA_URL", raising=False)
+    monkeypatch.delenv("RTSP_URL", raising=False)
+    cfg = load_config()
+    with pytest.raises(ConfigError, match="RTSP_URL"):
+        validate_runtime_config(cfg)
+
+    cfg["camera"]["url"] = "rtsp://cam.local/stream"
+    cfg["model"]["path"] = "models/model.keras"
+    assert validate_runtime_config(cfg) is cfg
+
+
+def test_partial_custom_config_gets_defaults():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = _write_yaml(tmp, "partial.yaml", "camera:\n  url: http://cam/stream\n")
+        cfg = load_config(path)
+        assert cfg["camera"]["url"] == "http://cam/stream"
+        assert cfg["camera"]["width"] == 640
+        assert cfg["inference"]["frame_skip"] == 5
 
 
 def test_delegation_from_inference_config():
