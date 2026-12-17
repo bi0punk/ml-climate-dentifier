@@ -19,6 +19,7 @@ from training.dataset import (
 )
 from training.evaluate import evaluate_model, plot_training_history
 from training.model import compile_model, get_model
+from training.registry import write_model_card
 
 
 def set_seeds(seed):
@@ -71,7 +72,23 @@ def _write_manifest(model_path, args, img_size, roi, seed, timestamp):
         roi=roi,
         seed=seed,
     )
-    return save_manifest(model_path, manifest)
+    save_manifest(model_path, manifest)
+    return manifest
+
+
+def _unique_run_dir(root, run_id):
+    candidate = os.path.join(root, run_id)
+    if not os.path.exists(candidate):
+        os.makedirs(candidate, exist_ok=True)
+        return candidate, run_id
+    suffix = 1
+    while True:
+        unique_id = f"{run_id}_{suffix}"
+        candidate = os.path.join(root, unique_id)
+        if not os.path.exists(candidate):
+            os.makedirs(candidate, exist_ok=True)
+            return candidate, unique_id
+        suffix += 1
 
 
 def train(args):
@@ -122,10 +139,9 @@ def train(args):
     model.summary()
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    model_dir = args.model_dir
-    os.makedirs(model_dir, exist_ok=True)
+    run_dir, run_id = _unique_run_dir(args.model_dir, timestamp)
 
-    best_path = os.path.join(model_dir, f"best_model_{timestamp}.keras")
+    best_path = os.path.join(run_dir, "best_model.keras")
     callbacks = [
         EarlyStopping(
             monitor="val_loss",
@@ -146,9 +162,7 @@ def train(args):
             min_lr=1e-6,
             verbose=1,
         ),
-        CSVLogger(
-            filename=os.path.join(model_dir, f"training_log_{timestamp}.csv"),
-        ),
+        CSVLogger(filename=os.path.join(run_dir, "history.csv")),
     ]
 
     history = model.fit(
@@ -159,16 +173,17 @@ def train(args):
         verbose=1,
     )
 
-    final_path = os.path.join(model_dir, f"weather_classifier_{timestamp}.keras")
+    final_path = os.path.join(run_dir, "model.keras")
     model.save(final_path)
     print(f"\nModel saved: {final_path}")
 
     if os.path.exists(best_path):
-        _write_manifest(best_path, args, img_size, roi, seed, timestamp)
-    _write_manifest(final_path, args, img_size, roi, seed, timestamp)
+        _write_manifest(best_path, args, img_size, roi, seed, run_id)
+    manifest = _write_manifest(final_path, args, img_size, roi, seed, run_id)
 
-    plot_training_history(history, save_path=os.path.join(model_dir, f"training_plot_{timestamp}.png"))
+    plot_training_history(history, save_path=os.path.join(run_dir, "training_plot.png"))
 
+    evaluation_results = None
     if args.evaluate:
         if test_gen is None:
             _, _, test_gen = create_splits(
@@ -178,22 +193,54 @@ def train(args):
                 roi=roi,
                 task=args.task,
             )
-        evaluate_model(model, test_gen, threshold=float(cfg["inference"]["confidence_threshold"]))
+        evaluation_results = evaluate_model(
+            model,
+            test_gen,
+            threshold=float(cfg["inference"]["confidence_threshold"]),
+            output_dir=run_dir,
+            save_plots=True,
+        )
 
-    config = vars(args)
-    config["final_model_path"] = final_path
-    with open(os.path.join(model_dir, f"config_{timestamp}.json"), "w") as f:
+    config = dict(vars(args))
+    config.update(
+        {
+            "run_id": run_id,
+            "run_dir": run_dir,
+            "final_model_path": final_path,
+            "img_size": img_size,
+            "roi": roi,
+            "class_weights": class_weights,
+        }
+    )
+    with open(os.path.join(run_dir, "config.json"), "w") as f:
         json.dump(config, f, indent=2, default=str)
 
-    print("\nDone!")
+    write_model_card(
+        run_dir,
+        manifest,
+        evaluation_results,
+        config={
+            "backbone": args.backbone,
+            "task": args.task,
+            "seed": seed,
+            "batch_size": args.batch_size,
+            "epochs": args.epochs,
+            "learning_rate": args.learning_rate,
+            "fine_tune_layers": args.fine_tune_layers,
+            "class_weights": class_weights,
+            "manifest_dataset": args.manifest,
+        },
+    )
+
+    print(f"\nRun artifacts: {run_dir}")
+    print("Done!")
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Train weather/time classifier v2")
+def add_arguments(parser):
     parser.add_argument("--config", default=None, help="Path to config.yaml")
     parser.add_argument("--data-dir", default="dataset", help="Path to raw dataset")
     parser.add_argument("--manifest", default=None, help="Path to dataset manifest with frozen splits")
-    parser.add_argument("--model-dir", default="models", help="Where to save models")
+    parser.add_argument("--model-dir", default="runs", help="Registry root; each training creates <root>/<run_id>/")
     parser.add_argument(
         "--backbone",
         default="cnn",
@@ -214,8 +261,15 @@ def main():
     parser.add_argument("--patience", type=int, default=7, help="Early stopping patience")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     parser.add_argument("--evaluate", action="store_true", help="Run evaluation on test set after training")
-    args = parser.parse_args()
+    return parser
 
+
+def build_parser():
+    return add_arguments(argparse.ArgumentParser(description="Train weather/time classifier v2"))
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
     train(args)
 
 

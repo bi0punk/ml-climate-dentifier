@@ -213,6 +213,9 @@ ml-climate-dentifier/
 │   ├── losses.py               # Pérdida/métrica enmascaradas para labels parciales
 │   ├── augmentation.py         # Augmentación geométrica reproducible sin brillo por defecto
 │   ├── baselines.py            # Baselines mayoría + features color/brillo/textura
+│   ├── registry.py             # Runs, gates, champion/rollback y model card
+│   ├── export.py               # Export a SavedModel/TFLite
+│   ├── cli.py                  # python -m training.cli train|evaluate|baseline|promote|rollback|export
 │   ├── dataset.py              # DualDataGenerator (PyDataset) con labels parciales
 │   ├── train.py                # Loop de entrenamiento con callbacks y manifest
 │   └── evaluate.py             # Matrices de confusión, classification reports
@@ -240,6 +243,7 @@ ml-climate-dentifier/
 │   ├── test_evaluate.py        # Métricas, clases ausentes, calibración y export
 │   ├── test_augmentation.py    # Augmentación reproducible, rango y brillo opt-in
 │   ├── test_baselines.py       # Features y baselines con labels parciales
+│   ├── test_registry_cli.py    # Gates, promoción/rollback, model card, export y CLI
 │   ├── test_dataset_manifest_training.py # Consumo de splits congelados en training
 │   ├── test_capture.py         # Captura atómica, reintentos, metadata y retención
 │   └── test_scripts.py         # Tests de scripts (build_dataset, label_captures)
@@ -361,7 +365,7 @@ Parámetros:
 | `--config` | `config.yaml` | Configuración de la que se toman `model.input_size` y ROI (`crop`) |
 | `--data-dir` | `dataset` | Ruta al dataset raw (flujo legacy) |
 | `--manifest` | `null` | Manifest CSV con splits congelados; si se indica, entrena/evalúa con `train`/`val`/`test` persistidos |
-| `--model-dir` | `models` | Carpeta para guardar modelos |
+| `--model-dir` | `runs` | Directorio raíz del registry; cada entrenamiento crea `runs/<run_id>/` |
 | `--backbone` | `cnn` | Arquitectura: `cnn`, `cnn_gap` o `mobilenetv2` |
 | `--task` | `both` | Cabeza(s) a entrenar: `both`, `time` o `weather` |
 | `--class-weights` | `false` | Pesos de clase balanceados en la pérdida enmascarada |
@@ -381,18 +385,30 @@ Callbacks incluidos:
 | **ReduceLROnPlateau** | `val_loss` | Reduce la LR a la mitad si no hay mejora tras 3 épocas, mínimo `1e-6` |
 | **CSVLogger** | — | Guarda todas las métricas por época en `training_log_TIMESTAMP.csv` |
 
-Output del entrenamiento:
+Output del entrenamiento (un run autocontenido):
 
 ```
-models/
-├── best_model_20240710_120000.keras       # Mejor modelo (val_loss mínimo)
-├── best_model_20240710_120000.manifest.json
-├── weather_classifier_20240710_120000.keras  # Modelo final (última época)
-├── weather_classifier_20240710_120000.manifest.json
-├── training_log_20240710_120000.csv       # Métricas por época
-├── training_plot_20240710_120000.png      # Gráficas de accuracy/loss
-└── config_20240710_120000.json            # Configuración usada
+runs/
+└── 20240710_120000/
+    ├── best_model.keras               # Mejor modelo (val_loss mínimo)
+    ├── best_model.manifest.json
+    ├── model.keras                    # Modelo final (última época)
+    ├── model.manifest.json
+    ├── history.csv                    # Métricas por época
+    ├── training_plot.png              # Gráficas de accuracy/loss
+    ├── config.json                    # Configuración, seed, ROI y class weights
+    ├── model_card.md                  # Contrato, métricas, baseline y limitaciones
+    ├── metrics.json                   # Si --evaluate (o training.cli evaluate)
+    ├── confusion_matrix_time.png
+    ├── confusion_matrix_weather.png
+    ├── baseline_metrics.json          # Si se ejecuta training.cli baseline
+    ├── gate_report.json               # Si se intenta promover
+    └── export/                        # Si se ejecuta training.cli export
 ```
+
+Registry: `runs/registry.json` mantiene `champion`, `previous` e historial de
+promociones/rollbacks. El champion apunta a un `run_id` inmutable; promover o
+hacer rollback no altera los artefactos del run.
 
 Cada `.keras` lleva un **manifest de contrato** (`<nombre>.manifest.json`) con:
 tipo de modelo, backbone, `input_size`, color/rango de entrada, ROI, normalización
@@ -414,6 +430,39 @@ Si se usa `--evaluate`, al terminar se ejecuta la evaluación robusta de `traini
 - calibración Brier/ECE y métricas de cobertura/abstenciones por umbral;
 - `select_threshold()` para elegir umbral en **validation** (minimiza error con cobertura objetivo);
 - exportación de `metrics.json` y matrices PNG (`confusion_matrix_time.png`, `confusion_matrix_weather.png`) con backend `Agg` sin `plt.show()` bloqueante cuando se indica `output_dir`.
+
+### CLI de experimentos, gates y rollback
+
+```bash
+# Entrenamiento con run autocontenido (equivale a training.train, mismas flags)
+python -m training.cli train --manifest data/legacy_manifest.csv --backbone cnn_gap --evaluate
+
+# Evaluación de un run existente sobre el test congelado del manifest
+python -m training.cli evaluate --run-dir runs/20240710_120000 --manifest data/legacy_manifest.csv
+
+# Baselines deterministas sobre el mismo manifest (escribe baseline_metrics.json)
+python -m training.cli baseline --manifest data/legacy_manifest.csv --run-dir runs/20240710_120000
+
+# Promoción a champion: aplica gates y falla de forma explícita si no se cumplen
+python -m training.cli promote --registry-dir runs --run-id 20240710_120000
+
+# Rollback al champion anterior
+python -m training.cli rollback --registry-dir runs
+
+# Export a SavedModel y TFLite CPU (si la conversión está disponible)
+python -m training.cli export --run-dir runs/20240710_120000
+```
+
+Gates por defecto en `training/registry.py` (negociables vía `--gates-json`):
+
+- macro-F1 `time >= 0.90` y `weather >= 0.80`;
+- recall por clase con soporte `> 0` `>= 0.70`;
+- soporte mínimo por clase `>= 1`;
+- coverage `>= 0.85`;
+- mejora estricta sobre el baseline de features cuando se aporta `baseline_metrics`.
+
+`promote` valida el run, escribe `gate_report.json` y solo actualiza el registry si
+pasa; `rollback` intercambia `champion`/`previous` de forma atómica.
 
 ### Scripts
 
@@ -612,6 +661,7 @@ Tests incluidos:
 | `test_evaluate.py` | Métricas con clases ausentes, calibración, umbrales y export headless |
 | `test_augmentation.py` | Augmentación determinista, rango `[0,1]`, brillo opt-in |
 | `test_baselines.py` | Features, mayoría, regresión logística y labels parciales |
+| `test_registry_cli.py` | Gates, promoción/rollback, model card, export y CLI end-to-end |
 | `test_common.py` | Helpers compartidos (labels, iteración de imágenes, preprocesado) |
 | `test_streamer.py` | Estados del stream, reconexión y redacción de logs |
 | `test_visualizer.py` | Overlay dentro del frame y modo headless |
