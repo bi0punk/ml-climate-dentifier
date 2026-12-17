@@ -1,4 +1,4 @@
-.PHONY: run run-headless run-record train train-mobilenetv2 train-evaluate dataset-analyze label-captures test lint docker-build docker-run clean
+.PHONY: run run-headless run-record train train-mobilenetv2 train-evaluate dataset-analyze manifest-legacy manifest-validate label-captures test lint docker-build docker-run clean
 
 # Run inference
 run:
@@ -26,6 +26,12 @@ dataset-analyze:
 	python scripts/build_dataset.py --analyze
 
 dataset: dataset-analyze
+
+manifest-legacy:
+	python -m datasets.cli import-legacy --raw-dir dataset --output data/legacy_manifest.csv
+
+manifest-validate:
+	python -m datasets.cli validate --manifest data/legacy_manifest.csv
 
 label-captures:
 	python scripts/label_captures.py

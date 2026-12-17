@@ -149,6 +149,11 @@ ml-climate-dentifier/
 ├── app.py                      # Entry point: clasificación en tiempo real
 ├── config.yaml                 # Configuración centralizada (YAML)
 ├── constants.py
+├── datasets/                   # Contrato de datos: manifest, import legacy, validación
+│   ├── __init__.py
+│   ├── manifest.py             # Registro por captura, hashes, calidad, dedup
+│   ├── legacy.py               # Migración dataset/<clase>/ -> manifest CSV
+│   └── cli.py                  # python -m datasets.cli import-legacy|validate
 ├── common/                     # Helpers compartidos (training + inference + scripts)
 │   ├── __init__.py
 │   ├── config.py               # Carga/validación YAML + overrides de .env
@@ -190,6 +195,7 @@ ml-climate-dentifier/
 │   ├── test_predictor.py       # Smoothing, umbrales, abstención y reset
 │   ├── test_streamer.py        # Estados, reconexión y redacción
 │   ├── test_visualizer.py      # Overlay seguro y modo headless
+│   ├── test_dataset_manifest.py # Manifest, hashes, dedup, import legacy y validación
 │   └── test_scripts.py         # Tests de scripts (build_dataset, label_captures)
 ├── models/                     # Modelos .keras entrenados + manifests (gitignored)
 ├── dataset/                    # Dataset RAW (gitignored)
@@ -358,6 +364,18 @@ python scripts/build_dataset.py --analyze     # análisis sin modificar archivos
 python scripts/build_dataset.py --raw-dir dataset --analyze
 ```
 
+**Manifest de capturas (`datasets.cli`)** — registro CSV versionado con **una fila por imagen** y etiquetas parciales nullable (`light_label`, `sky_label` vacías cuando no se conocen). Incluye `image_id` estable por hash, `sha256`, `perceptual_hash` (dHash), `path` relativo al manifest, metadatos de captura/cámara/ROI/IR, estado de calidad, `group_id`, `split` y métricas básicas (`width`, `height`, `blur_score`, `exposure_mean`).
+
+```bash
+# Migrar dataset/<clase>/ a manifest sin inventar el atributo desconocido
+python -m datasets.cli import-legacy --raw-dir dataset --output data/legacy_manifest.csv
+
+# Auditar: duplicados por sha256, archivos faltantes, corruptos y hashes alterados
+python -m datasets.cli validate --manifest data/legacy_manifest.csv
+```
+
+La migración legacy conserva `light_label` para directorios de tiempo y `sky_label` para directorios de clima, el otro atributo queda vacío; deduplica por `sha256` exacto, registra corruptos con `quality_status: corrupt` y asume UTC en nombres `capture_YYYYMMDD_HHMMSS` (el nombre histórico no incluye zona horaria). También se exponen como `make manifest-legacy` y `make manifest-validate`.
+
 **label_captures.py** — infiere el momento del día para las imágenes de `captures/` según el timestamp del nombre del archivo:
 
 - 06:00–18:00 → `day/`
@@ -507,6 +525,7 @@ Tests incluidos:
 | `test_dataset.py` | one-hot encoding, carga del dataset, shapes del generador |
 | `test_model.py` | Arquitectura CNN/MobileNetV2, normalización, pérdida/métrica enmascaradas |
 | `test_training_smoke.py` | Fit real, guardado/carga `.keras`, manifest y `Predictor` end-to-end |
+| `test_dataset_manifest.py` | Hashes, calidad, manifest CSV, dedup, import legacy y CLI |
 | `test_common.py` | Helpers compartidos (labels, iteración de imágenes, preprocesado) |
 | `test_streamer.py` | Estados del stream, reconexión y redacción de logs |
 | `test_visualizer.py` | Overlay dentro del frame y modo headless |
