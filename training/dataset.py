@@ -79,8 +79,12 @@ class DualDataGenerator(PyDataset):
         img_size=IMG_SIZE,
         roi=None,
         augment_seed=42,
+        task="both",
     ):
         super().__init__()
+        if task not in ("both", "time", "weather"):
+            raise ValueError(f"task inválida: {task!r}")
+        self.task = task
         self.image_paths = image_paths
         self.time_labels = time_labels
         self.weather_labels = weather_labels
@@ -112,6 +116,11 @@ class DualDataGenerator(PyDataset):
             y_time[i] = self.time_labels[idx]
             y_weather[i] = self.weather_labels[idx]
 
+        if self.task == "time":
+            y_weather[:] = 0.0
+        elif self.task == "weather":
+            y_time[:] = 0.0
+
         if self.augmenter is not None:
             X = np.stack([self.augmenter.augment(X[i]) for i in range(batch_size)], axis=0).astype(np.float32)
 
@@ -132,6 +141,7 @@ def _make_generator(
     batch_size,
     img_size=IMG_SIZE,
     roi=None,
+    task="both",
 ):
     """Construye un DualDataGenerator sobre un subconjunto de índices."""
     return DualDataGenerator(
@@ -144,6 +154,7 @@ def _make_generator(
         batch_size=batch_size,
         img_size=img_size,
         roi=roi,
+        task=task,
     )
 
 
@@ -156,6 +167,7 @@ def create_splits(
     limit=None,
     img_size=IMG_SIZE,
     roi=None,
+    task="both",
 ):
     images, time_labels, weather_labels, time_known, weather_known = load_dataset(raw_dir, limit=limit)
 
@@ -166,31 +178,36 @@ def create_splits(
     return (
         _make_generator(
             train_idx, images, time_labels, weather_labels, time_known, weather_known,
-            augment=True, batch_size=batch_size, img_size=img_size, roi=roi,
+            augment=True, batch_size=batch_size, img_size=img_size, roi=roi, task=task,
         ),
         _make_generator(
             val_idx, images, time_labels, weather_labels, time_known, weather_known,
-            augment=False, batch_size=batch_size, img_size=img_size, roi=roi,
+            augment=False, batch_size=batch_size, img_size=img_size, roi=roi, task=task,
         ),
         _make_generator(
             test_idx, images, time_labels, weather_labels, time_known, weather_known,
-            augment=False, batch_size=batch_size, img_size=img_size, roi=roi,
+            augment=False, batch_size=batch_size, img_size=img_size, roi=roi, task=task,
         ),
     )
 
 
-def get_train_val_generators(raw_dir=RAW_DIR, batch_size=32, limit=None, img_size=IMG_SIZE, roi=None):
+def get_train_val_generators(
+    raw_dir=RAW_DIR, batch_size=32, limit=None, img_size=IMG_SIZE, roi=None, task="both"
+):
     train_gen, val_gen, _ = create_splits(
         raw_dir,
         batch_size=batch_size,
         limit=limit,
         img_size=img_size,
         roi=roi,
+        task=task,
     )
     return train_gen, val_gen
 
 
-def load_manifest_dataset(manifest_path, split, batch_size=32, augment=False, img_size=IMG_SIZE, roi=None):
+def load_manifest_dataset(
+    manifest_path, split, batch_size=32, augment=False, img_size=IMG_SIZE, roi=None, task="both"
+):
     """Construye un ``DualDataGenerator`` desde un split congelado del manifest.
 
     No vuelve a muestrear ni reordena filas: respeta la asignación persistida en
@@ -241,18 +258,21 @@ def load_manifest_dataset(manifest_path, split, batch_size=32, augment=False, im
         augment=augment,
         img_size=img_size,
         roi=roi,
+        task=task,
     )
 
 
-def create_splits_from_manifest(manifest_path, batch_size=32, img_size=IMG_SIZE, roi=None):
+def create_splits_from_manifest(
+    manifest_path, batch_size=32, img_size=IMG_SIZE, roi=None, task="both"
+):
     """Devuelve ``(train_gen, val_gen, test_gen)`` usando splits del manifest."""
     train_gen = load_manifest_dataset(
-        manifest_path, "train", batch_size=batch_size, augment=True, img_size=img_size, roi=roi
+        manifest_path, "train", batch_size=batch_size, augment=True, img_size=img_size, roi=roi, task=task
     )
     val_gen = load_manifest_dataset(
-        manifest_path, "val", batch_size=batch_size, augment=False, img_size=img_size, roi=roi
+        manifest_path, "val", batch_size=batch_size, augment=False, img_size=img_size, roi=roi, task=task
     )
     test_gen = load_manifest_dataset(
-        manifest_path, "test", batch_size=batch_size, augment=False, img_size=img_size, roi=roi
+        manifest_path, "test", batch_size=batch_size, augment=False, img_size=img_size, roi=roi, task=task
     )
     return train_gen, val_gen, test_gen

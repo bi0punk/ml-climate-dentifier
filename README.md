@@ -133,13 +133,35 @@ cámara.
   entrena y evalúa ambos sobre el mismo split respetando etiquetas parciales y
   devuelve métricas con el mismo contrato que `training.evaluate`.
 
-### Backbone alternativo: MobileNetV2
+### Backbones disponibles y comparación
+
+| `--backbone` | Descripción | Uso |
+|--------------|-------------|-----|
+| `cnn` | CNN legacy con `Flatten -> Dense` (~5,7M parámetros) | Línea base histórica |
+| `cnn_gap` | CNN compacta con `GlobalAveragePooling2D` (muchos menos parámetros) | Candidata principal CPU/datos pequeños |
+| `mobilenetv2` | MobileNetV2 ImageNet con normalización `[0,1] -> [-1,1]` integrada | Transfer learning congelado o fine-tuning |
 
 ```bash
+# CNN compacta con GAP
+python -m training.train --backbone cnn_gap
+
+# MobileNetV2 congelada
 python -m training.train --backbone mobilenetv2
+
+# Fine-tuning selectivo de las últimas 20 capas (BN quedan congeladas)
+python -m training.train --backbone mobilenetv2 --fine-tune-layers 20
+
+# Entrenar solo una cabeza (comparar modelos independientes vs multi-task)
+python -m training.train --backbone cnn_gap --task time
+python -m training.train --backbone cnn_gap --task weather
+
+# Pérdida enmascarada con pesos de clase balanceados por tarea
+python -m training.train --backbone cnn_gap --class-weights
 ```
 
-Usa MobileNetV2 pre-entrenado en ImageNet como feature extractor (convolutional base congelada), ideal cuando el dataset es pequeño.
+`--task time|weather` pone a cero (one-hot desconocido) el atributo no entrenado;
+`--class-weights` calcula pesos balanceados ignorando filas sin etiqueta y los
+aplica dentro de `MaskedCategoricalCrossentropy`.
 
 ## Stack
 
@@ -209,6 +231,7 @@ ml-climate-dentifier/
 │   ├── test_manifest.py        # Contrato de modelo (manifest)
 │   ├── test_dataset.py         # Tests del DualDataGenerator
 │   ├── test_model.py           # Arquitectura, pérdida/métrica enmascaradas
+│   ├── test_model_variants.py  # CNN GAP, fine-tuning, pesos de clase y task masking
 │   ├── test_predictor.py       # Smoothing, umbrales, abstención y reset
 │   ├── test_streamer.py        # Estados, reconexión y redacción
 │   ├── test_visualizer.py      # Overlay seguro y modo headless
@@ -339,7 +362,10 @@ Parámetros:
 | `--data-dir` | `dataset` | Ruta al dataset raw (flujo legacy) |
 | `--manifest` | `null` | Manifest CSV con splits congelados; si se indica, entrena/evalúa con `train`/`val`/`test` persistidos |
 | `--model-dir` | `models` | Carpeta para guardar modelos |
-| `--backbone` | `cnn` | Arquitectura: `cnn` o `mobilenetv2` |
+| `--backbone` | `cnn` | Arquitectura: `cnn`, `cnn_gap` o `mobilenetv2` |
+| `--task` | `both` | Cabeza(s) a entrenar: `both`, `time` o `weather` |
+| `--class-weights` | `false` | Pesos de clase balanceados en la pérdida enmascarada |
+| `--fine-tune-layers` | `0` | Últimas N capas de MobileNetV2 a descongelar (0 = base congelada) |
 | `--batch-size` | `32` | Tamaño de lote |
 | `--epochs` | `30` | Épocas máximas (early stopping puede parar antes) |
 | `--learning-rate` | `0.001` | Tasa de aprendizaje inicial |
@@ -577,6 +603,7 @@ Tests incluidos:
 | `test_predictor.py` | Smoothing probabilístico, umbrales, abstención y reset |
 | `test_dataset.py` | one-hot encoding, carga del dataset, shapes del generador |
 | `test_model.py` | Arquitectura CNN/MobileNetV2, normalización, pérdida/métrica enmascaradas |
+| `test_model_variants.py` | CNN GAP compacta, fine-tuning, class weights y task masking |
 | `test_training_smoke.py` | Fit real, guardado/carga `.keras`, manifest y `Predictor` end-to-end |
 | `test_dataset_manifest.py` | Hashes, calidad, manifest CSV, dedup, import legacy y CLI |
 | `test_splits.py` | Splits determinísticos sin fuga, soporte por clase y CLI split |

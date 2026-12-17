@@ -32,20 +32,28 @@ class MaskedCategoricalCrossentropy(tf.keras.losses.Loss):
       gradiente espurio) gracias a ``max(sum(mask), 1)``.
     """
 
-    def __init__(self, name="masked_categorical_crossentropy", **kwargs):
+    def __init__(self, class_weights=None, name="masked_categorical_crossentropy", **kwargs):
         kwargs.pop("reduction", None)
         super().__init__(name=name, reduction="sum", **kwargs)
+        self.class_weights = list(class_weights) if class_weights is not None else None
 
     def call(self, y_true, y_pred):
         y_true = tf.cast(y_true, tf.float32)
         y_pred = tf.clip_by_value(tf.cast(y_pred, tf.float32), 1e-7, 1.0)
         mask = _known_mask(y_true)
         ce = -tf.reduce_sum(y_true * tf.math.log(y_pred), axis=-1)
-        mask_sum = tf.maximum(tf.reduce_sum(mask), 1.0)
-        return (ce * mask) / mask_sum
+        if self.class_weights is not None:
+            cw = tf.cast(tf.convert_to_tensor(self.class_weights), tf.float32)
+            sample_weights = tf.reduce_sum(y_true * cw, axis=-1)
+        else:
+            sample_weights = mask
+        denom = tf.maximum(tf.reduce_sum(mask * sample_weights), 1.0)
+        return (ce * mask * sample_weights) / denom
 
     def get_config(self):
-        return super().get_config()
+        config = super().get_config()
+        config.update({"class_weights": self.class_weights})
+        return config
 
 
 @tf.keras.utils.register_keras_serializable(package="ml_climate")

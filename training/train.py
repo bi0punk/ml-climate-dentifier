@@ -27,6 +27,37 @@ def set_seeds(seed):
     tf.keras.utils.set_random_seed(seed)
 
 
+def compute_class_weights(one_hot_labels):
+    """Pesos balanceados por clase ignorando filas sin etiqueta (todo-cero)."""
+    if one_hot_labels is None:
+        return None
+    arr = np.asarray(one_hot_labels)
+    if arr.ndim != 2 or arr.shape[0] == 0:
+        return [1.0] * (arr.shape[1] if arr.ndim == 2 else 0)
+    known = np.sum(arr, axis=1) > 0
+    n_classes = arr.shape[1]
+    if not np.any(known):
+        return [1.0] * n_classes
+    counts = np.bincount(np.argmax(arr[known], axis=1), minlength=n_classes).astype(np.float64)
+    present = int(np.sum(counts > 0))
+    total = float(np.sum(counts))
+    weights = np.zeros(n_classes, dtype=np.float64)
+    for idx, count in enumerate(counts):
+        weights[idx] = total / (present * count) if count > 0 else 0.0
+    return weights.tolist()
+
+
+def _class_weights_for_generators(args, train_gen):
+    if not args.class_weights:
+        return None
+    weights = {}
+    if args.task in ("both", "time"):
+        weights["time"] = compute_class_weights(getattr(train_gen, "time_labels", None))
+    if args.task in ("both", "weather"):
+        weights["weather"] = compute_class_weights(getattr(train_gen, "weather_labels", None))
+    return weights
+
+
 def _write_manifest(model_path, args, img_size, roi, seed, timestamp):
     normalization = "mobilenetv2_minus1_1" if args.backbone == "mobilenetv2" else "none"
     manifest = build_manifest(
@@ -62,6 +93,7 @@ def train(args):
             batch_size=args.batch_size,
             img_size=img_size,
             roi=roi,
+            task=args.task,
         )
     else:
         train_gen, val_gen = get_train_val_generators(
@@ -69,15 +101,24 @@ def train(args):
             batch_size=args.batch_size,
             img_size=img_size,
             roi=roi,
+            task=args.task,
         )
 
     print(f"Train batches: {len(train_gen)}, Val batches: {len(val_gen)}")
-    print(f"Model backbone: {args.backbone}")
+    print(f"Model backbone: {args.backbone}, task: {args.task}, fine_tune_layers: {args.fine_tune_layers}")
     print(f"Input size: {img_size}, ROI: {roi}, Seed: {seed}")
     print(f"Batch size: {args.batch_size}, Epochs: {args.epochs}, LR: {args.learning_rate}")
 
-    model = get_model(backbone=args.backbone, input_shape=(img_size, img_size, 3))
-    model = compile_model(model, learning_rate=args.learning_rate)
+    class_weights = _class_weights_for_generators(args, train_gen)
+    if class_weights is not None:
+        print(f"Class weights: {class_weights}")
+
+    model = get_model(
+        backbone=args.backbone,
+        input_shape=(img_size, img_size, 3),
+        fine_tune_layers=args.fine_tune_layers,
+    )
+    model = compile_model(model, learning_rate=args.learning_rate, class_weights=class_weights)
     model.summary()
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -135,8 +176,9 @@ def train(args):
                 batch_size=args.batch_size,
                 img_size=img_size,
                 roi=roi,
+                task=args.task,
             )
-        evaluate_model(model, test_gen)
+        evaluate_model(model, test_gen, threshold=float(cfg["inference"]["confidence_threshold"]))
 
     config = vars(args)
     config["final_model_path"] = final_path
@@ -152,7 +194,20 @@ def main():
     parser.add_argument("--data-dir", default="dataset", help="Path to raw dataset")
     parser.add_argument("--manifest", default=None, help="Path to dataset manifest with frozen splits")
     parser.add_argument("--model-dir", default="models", help="Where to save models")
-    parser.add_argument("--backbone", default="cnn", choices=["cnn", "mobilenetv2"], help="Model architecture")
+    parser.add_argument(
+        "--backbone",
+        default="cnn",
+        choices=["cnn", "cnn_gap", "mobilenetv2"],
+        help="Model architecture",
+    )
+    parser.add_argument("--task", default="both", choices=["both", "time", "weather"], help="Head(s) to train")
+    parser.add_argument("--class-weights", action="store_true", help="Use balanced class weights in masked loss")
+    parser.add_argument(
+        "--fine-tune-layers",
+        type=int,
+        default=0,
+        help="Unfreeze last N MobileNetV2 layers (positive disables frozen base)",
+    )
     parser.add_argument("--batch-size", type=int, default=32, help="Batch size")
     parser.add_argument("--epochs", type=int, default=30, help="Max epochs")
     parser.add_argument("--learning-rate", type=float, default=0.001, help="Initial learning rate")
