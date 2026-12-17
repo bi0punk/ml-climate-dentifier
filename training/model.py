@@ -1,4 +1,3 @@
-import tensorflow as tf
 from tensorflow.keras import Model
 from tensorflow.keras.applications import MobileNetV2
 from tensorflow.keras.layers import (
@@ -9,10 +8,12 @@ from tensorflow.keras.layers import (
     Flatten,
     Input,
     MaxPooling2D,
+    Rescaling,
 )
 from tensorflow.keras.optimizers import Adam
 
 from common.data import IMG_SIZE, TIME_LABELS, WEATHER_LABELS
+from training.losses import MaskedCategoricalAccuracy, MaskedCategoricalCrossentropy
 
 NUM_TIME = len(TIME_LABELS)
 NUM_WEATHER = len(WEATHER_LABELS)
@@ -50,17 +51,19 @@ def build_cnn(input_shape=(IMG_SIZE, IMG_SIZE, 3)):
     return model
 
 
-def build_mobilenetv2(input_shape=(IMG_SIZE, IMG_SIZE, 3)):
+def build_mobilenetv2(input_shape=(IMG_SIZE, IMG_SIZE, 3), weights="imagenet"):
     base = MobileNetV2(
         input_shape=input_shape,
         include_top=False,
-        weights="imagenet",
+        weights=weights,
         pooling="avg",
     )
     base.trainable = False  # vulture: ignore
 
     inputs = Input(shape=input_shape)
-    x = base(inputs, training=False)
+    # Contrato canónico de entrada [0, 1] -> rango esperado por MobileNetV2 [-1, 1].
+    x = Rescaling(scale=2.0, offset=-1.0, name="mobilenetv2_normalization")(inputs)
+    x = base(x, training=False)
     x = Dense(128, activation="relu")(x)
     x = Dropout(0.3)(x)
 
@@ -71,29 +74,27 @@ def build_mobilenetv2(input_shape=(IMG_SIZE, IMG_SIZE, 3)):
     return model
 
 
-def get_model(backbone="cnn", input_shape=(IMG_SIZE, IMG_SIZE, 3)):
+def get_model(backbone="cnn", input_shape=(IMG_SIZE, IMG_SIZE, 3), weights="imagenet"):
     if backbone == "mobilenetv2":
-        return build_mobilenetv2(input_shape)
+        return build_mobilenetv2(input_shape, weights=weights)
     return build_cnn(input_shape)
 
 
-def masked_categorical_crossentropy(y_true, y_pred):
-    mask = tf.cast(tf.reduce_sum(y_true, axis=-1) > 0, tf.float32)
-    loss = tf.keras.losses.categorical_crossentropy(y_true, y_pred)
-    return loss * mask
+def compile_model(model, learning_rate=0.001, loss_weights=None):
+    weights_cfg = {"time": 1.0, "weather": 1.0}
+    if loss_weights:
+        weights_cfg.update(loss_weights)
 
-
-def compile_model(model, learning_rate=0.001):
     model.compile(
         optimizer=Adam(learning_rate=learning_rate),
         loss={
-            "time": masked_categorical_crossentropy,
-            "weather": masked_categorical_crossentropy,
+            "time": MaskedCategoricalCrossentropy(),
+            "weather": MaskedCategoricalCrossentropy(),
         },
-        loss_weights={"time": 1.0, "weather": 1.0},
+        loss_weights=weights_cfg,
         metrics={
-            "time": "accuracy",
-            "weather": "accuracy",
+            "time": [MaskedCategoricalAccuracy()],
+            "weather": [MaskedCategoricalAccuracy()],
         },
     )
     return model

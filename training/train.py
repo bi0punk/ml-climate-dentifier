@@ -1,15 +1,42 @@
 import argparse
 import json
 import os
+import random
 from datetime import datetime
 
+import numpy as np
+import tensorflow as tf
 from tensorflow.keras.callbacks import CSVLogger, EarlyStopping, ModelCheckpoint, ReduceLROnPlateau
 
 from common.config import load_config
+from common.data import TIME_LABELS, WEATHER_LABELS
+from common.model_manifest import build_manifest, save_manifest
 from common.preprocessing import resolve_roi
 from training.dataset import create_splits, get_train_val_generators
 from training.evaluate import evaluate_model, plot_training_history
 from training.model import compile_model, get_model
+
+
+def set_seeds(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    tf.keras.utils.set_random_seed(seed)
+
+
+def _write_manifest(model_path, args, img_size, roi, seed, timestamp):
+    normalization = "mobilenetv2_minus1_1" if args.backbone == "mobilenetv2" else "none"
+    manifest = build_manifest(
+        model_version=timestamp,
+        model_type="dual_head",
+        backbone=args.backbone,
+        input_size=img_size,
+        time_labels=TIME_LABELS,
+        weather_labels=WEATHER_LABELS,
+        normalization=normalization,
+        roi=roi,
+        seed=seed,
+    )
+    return save_manifest(model_path, manifest)
 
 
 def train(args):
@@ -20,6 +47,8 @@ def train(args):
     cfg = load_config(args.config)
     img_size = cfg["model"]["input_size"]
     roi = resolve_roi(cfg.get("crop"))
+    seed = args.seed
+    set_seeds(seed)
 
     train_gen, val_gen = get_train_val_generators(
         args.data_dir,
@@ -30,7 +59,7 @@ def train(args):
 
     print(f"Train batches: {len(train_gen)}, Val batches: {len(val_gen)}")
     print(f"Model backbone: {args.backbone}")
-    print(f"Input size: {img_size}, ROI: {roi}")
+    print(f"Input size: {img_size}, ROI: {roi}, Seed: {seed}")
     print(f"Batch size: {args.batch_size}, Epochs: {args.epochs}, LR: {args.learning_rate}")
 
     model = get_model(backbone=args.backbone, input_shape=(img_size, img_size, 3))
@@ -41,6 +70,7 @@ def train(args):
     model_dir = args.model_dir
     os.makedirs(model_dir, exist_ok=True)
 
+    best_path = os.path.join(model_dir, f"best_model_{timestamp}.keras")
     callbacks = [
         EarlyStopping(
             monitor="val_loss",
@@ -49,7 +79,7 @@ def train(args):
             verbose=1,
         ),
         ModelCheckpoint(
-            filepath=os.path.join(model_dir, f"best_model_{timestamp}.h5"),
+            filepath=best_path,
             monitor="val_loss",
             save_best_only=True,
             verbose=1,
@@ -71,14 +101,16 @@ def train(args):
         epochs=args.epochs,
         validation_data=val_gen,
         callbacks=callbacks,
-        workers=args.workers,
-        use_multiprocessing=args.multiprocessing,
         verbose=1,
     )
 
-    final_path = os.path.join(model_dir, f"weather_classifier_{timestamp}.h5")
+    final_path = os.path.join(model_dir, f"weather_classifier_{timestamp}.keras")
     model.save(final_path)
     print(f"\nModel saved: {final_path}")
+
+    if os.path.exists(best_path):
+        _write_manifest(best_path, args, img_size, roi, seed, timestamp)
+    _write_manifest(final_path, args, img_size, roi, seed, timestamp)
 
     plot_training_history(history, save_path=os.path.join(model_dir, f"training_plot_{timestamp}.png"))
 
@@ -109,9 +141,8 @@ def main():
     parser.add_argument("--epochs", type=int, default=30, help="Max epochs")
     parser.add_argument("--learning-rate", type=float, default=0.001, help="Initial learning rate")
     parser.add_argument("--patience", type=int, default=7, help="Early stopping patience")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed")
     parser.add_argument("--evaluate", action="store_true", help="Run evaluation on test set after training")
-    parser.add_argument("--workers", type=int, default=1, help="Num worker threads for the DataLoader")
-    parser.add_argument("--multiprocessing", action="store_true", help="Use multiprocessing for the DataLoader")
     args = parser.parse_args()
 
     train(args)

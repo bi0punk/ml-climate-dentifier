@@ -15,9 +15,10 @@ crop:
 model:
   # Ruta de ejemplo: los modelos .h5 no se incluyen en el repo (models/ está gitignored).
   # Coloca tu modelo entrenado aquí o define MODEL_PATH en .env.
-  path: "models/weather_classifier.h5"
+  path: "models/weather_classifier.keras"
   input_size: 150
   type: "dual_head"  # single_6class or dual_head
+  allow_legacy: false  # permitir modelos sin manifest de contrato (solo migración)
 
 inference:
   frame_skip: 5  # predict every N frames

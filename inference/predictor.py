@@ -1,22 +1,41 @@
+import os
+
 import numpy as np
 from tensorflow.keras.models import load_model
 
 from common.data import decode_labels, preprocess_frame
+from common.model_manifest import load_manifest, validate_manifest
 from common.preprocessing import resolve_roi
 
 
 class Predictor:
     def __init__(self, config):
         self.config = config
-        self.model = load_model(config["model"]["path"])
+        model_path = config["model"]["path"]
+        if not os.path.exists(model_path):
+            raise FileNotFoundError(f"Modelo no encontrado: {model_path}")
+
         self.input_size = config["model"]["input_size"]
         labels = decode_labels(config)
         self.time_labels = labels["time"]
         self.weather_labels = labels["weather"]
         self.smoothing_window = config["inference"]["smoothing_window"]
-        self.confidence_threshold = config["inference"]["confidence_threshold"]  # vulture: ignore
+        self.confidence_threshold = config["inference"]["confidence_threshold"]
         self.model_type = config["model"].get("type", "single_6class")
         self.roi = resolve_roi(config.get("crop"))
+
+        manifest = load_manifest(model_path)
+        if manifest is None:
+            if not config["model"].get("allow_legacy", False):
+                raise ValueError(
+                    f"Falta el manifest de contrato para {model_path!r}. "
+                    "Usa un modelo entrenado con training.train o habilita "
+                    "model.allow_legacy=true explícitamente para modelos legacy."
+                )
+        else:
+            validate_manifest(manifest, config)
+
+        self.model = load_model(model_path, compile=False)
 
         self.time_history = []
         self.weather_history = []

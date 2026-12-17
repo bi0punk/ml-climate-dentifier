@@ -60,16 +60,22 @@ flowchart TD
     FL --> WH[weather_head: Dense 3, softmax<br/>Clear / Cloudy / Partly Cloudy]
 ```
 
-El modelo tiene **dos cabezas de salida independientes**, cada una con su propia softmax. **Pérdida combinada**:
+El modelo tiene **dos cabezas de salida independientes**, cada una con su propia softmax. **Pérdida combinada enmascarada**:
 
 ```
-Loss = categorical_crossentropy(time_labels, time_pred)
-     + categorical_crossentropy(weather_labels, weather_pred)
+Loss = MaskedCE(time_labels, time_pred)
+     + MaskedCE(weather_labels, weather_pred)
 ```
+
+`MaskedCategoricalCrossentropy` (`training/losses.py`) ignora las filas one-hot
+todo-cero (atributo desconocido) y normaliza por la suma de muestras conocidas
+del lote (`sum(mask * CE) / max(sum(mask), 1)`), evitando diluir el gradiente en
+lotes con pocas etiquetas de clima. `MaskedCategoricalAccuracy` hace lo mismo
+para las métricas: las muestras sin etiqueta no cuentan como clase 0.
 
 ### Sample-Weight Masking
 
-Para entrenar con datos parcialmente etiquetados se usa **sample-weight masking**:
+Para entrenar con datos parcialmente etiquetados:
 
 - Imágenes de `dataset/day/`: `weight_time=1.0`, `weight_weather=0.0` → solo contribuyen a la pérdida de tiempo.
 - Imágenes de `dataset/clear/`: `weight_time=0.0`, `weight_weather=1.0` → solo contribuyen a la pérdida de clima.
@@ -171,7 +177,7 @@ ml-climate-dentifier/
 │   ├── test_model.py           # Tests de la arquitectura (shapes, outputs)
 │   ├── test_predictor.py       # Tests del predictor y smoothing
 │   └── test_scripts.py         # Tests de scripts (build_dataset, label_captures)
-├── models/                     # Modelos .h5 entrenados (gitignored)
+├── models/                     # Modelos .keras entrenados + manifests (gitignored)
 ├── dataset/                    # Dataset RAW (gitignored)
 ├── captures/                   # Capturas periódicas (gitignored)
 ├── .env.example                # Template de variables de entorno
@@ -290,12 +296,26 @@ Output del entrenamiento:
 
 ```
 models/
-├── best_model_20240710_120000.h5       # Mejor modelo (val_loss mínimo)
-├── weather_classifier_20240710_120000.h5  # Modelo final (última época)
-├── training_log_20240710_120000.csv      # Métricas por época
-├── training_plot_20240710_120000.png     # Gráficas de accuracy/loss
-└── config_20240710_120000.json           # Configuración usada
+├── best_model_20240710_120000.keras       # Mejor modelo (val_loss mínimo)
+├── best_model_20240710_120000.manifest.json
+├── weather_classifier_20240710_120000.keras  # Modelo final (última época)
+├── weather_classifier_20240710_120000.manifest.json
+├── training_log_20240710_120000.csv       # Métricas por época
+├── training_plot_20240710_120000.png      # Gráficas de accuracy/loss
+└── config_20240710_120000.json            # Configuración usada
 ```
+
+Cada `.keras` lleva un **manifest de contrato** (`<nombre>.manifest.json`) con:
+tipo de modelo, backbone, `input_size`, color/rango de entrada, ROI, normalización
+del backbone, orden de etiquetas de cada salida, semilla y fecha. El `Predictor`
+valida este manifest contra `config.yaml` al arrancar y falla explícitamente si
+el tamaño de entrada, las etiquetas, el ROI o el tipo de modelo no coinciden.
+Los modelos legacy sin manifest requieren `model.allow_legacy: true` de forma
+explícita. La carga en inferencia usa `compile=False` para no depender de la
+pérdida custom.
+
+MobileNetV2 incluye su propia capa `Rescaling` (`[0, 1] -> [-1, 1]`) para
+respetar el preprocesado de ImageNet sin duplicar normalizaciones.
 
 Si se usa `--evaluate`, al terminar se ejecuta matriz de confusión para tiempo y clima, classification report por clase, y resultados en consola + gráficos guardados.
 
@@ -363,9 +383,10 @@ La imagen usa `python:3.10-slim` e incluye OpenCV con soporte ffmpeg.
 | `camera.max_reconnect_delay` | float | `60.0` | Espera máxima tras fallos repetidos (s) |
 | `crop.enabled` | bool | `true` | Recortar el frame |
 | `crop.region` | string | `"bottom_half"` | `bottom_half`: solo la mitad inferior (cámara dual-lens) |
-| `model.path` | string | `"models/weather_classifier.h5"` | Ruta al archivo `.h5` (placeholder: el modelo no se incluye) |
+| `model.path` | string | `"models/weather_classifier.keras"` | Ruta al modelo (placeholder: el modelo no se incluye) |
 | `model.input_size` | int | `150` | Tamaño esperado por el modelo (px) |
 | `model.type` | string | `"dual_head"` | Formato: `single_6class` o `dual_head` |
+| `model.allow_legacy` | bool | `false` | Permitir modelos legacy sin manifest (solo migración) |
 | `inference.frame_skip` | int | `5` | Predecir cada N frames |
 | `inference.smoothing_window` | int | `5` | Ventana para filtro de moda |
 | `inference.confidence_threshold` | float | `0.0` | Confianza mínima para mostrar |
@@ -391,9 +412,11 @@ La imagen usa `python:3.10-slim` e incluye OpenCV con soporte ffmpeg.
 | `RTSP_URL` | URL completa con credenciales (alternativa a `IP_CAMERA_URL`) | `rtsp://user:pass@ip:554/stream` |
 | `RTSP_USER` / `RTSP_PASSWORD` | Credenciales que se insertan en `RTSP_URL` si aún no las incluye | `admin` / `pass` |
 
-Las variables de entorno **siempre tienen prioridad** sobre `config.yaml`. Los modelos `.h5`
-no se incluyen en el repositorio (`models/` está gitignored): entrena o copia uno y ajusta
-`MODEL_PATH` o `model.path` antes de ejecutar `python app.py`.
+Las variables de entorno **siempre tienen prioridad** sobre `config.yaml`. Los modelos
+entrenados (`.keras` + `.manifest.json`) no se incluyen en el repositorio (`models/` está
+gitignored): entrena o copia uno y ajusta `MODEL_PATH` o `model.path` antes de ejecutar
+`python app.py`. Los `.h5` históricos solo cargan con `model.type: single_6class` y
+`model.allow_legacy: true`.
 
 ### Validación y seguridad de configuración
 

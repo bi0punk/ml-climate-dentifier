@@ -6,36 +6,39 @@ from sklearn.metrics import classification_report, confusion_matrix
 from common.data import TIME_LABELS, WEATHER_LABELS
 
 
+def _find_metric(history_dict, output, suffixes):
+    for suffix in suffixes:
+        key = f"{output}_{suffix}"
+        if key in history_dict:
+            return key
+    return None
+
+
+def _plot_metric(axes, history_dict, output, title, suffixes):
+    key = _find_metric(history_dict, output, suffixes)
+    if key is None:
+        axes.set_title(f"{title} (sin datos)")
+        axes.grid(True)
+        return
+    axes.plot(history_dict[key], label="Train")
+    val_key = f"val_{key}"
+    if val_key in history_dict:
+        axes.plot(history_dict[val_key], label="Val")
+    axes.set_title(title)
+    axes.legend()
+    axes.grid(True)
+
+
 def plot_training_history(history, save_path=None):
     _, axes = plt.subplots(2, 2, figsize=(12, 10))
+    history_dict = history.history
+    accuracy_suffixes = ("masked_categorical_accuracy", "masked_accuracy", "accuracy")
+    loss_suffixes = ("loss",)
 
-    axes[0, 0].plot(history.history["time_accuracy"], label="Train")
-    if "val_time_accuracy" in history.history:
-        axes[0, 0].plot(history.history["val_time_accuracy"], label="Val")
-    axes[0, 0].set_title("Time Accuracy")
-    axes[0, 0].legend()
-    axes[0, 0].grid(True)
-
-    axes[0, 1].plot(history.history["weather_accuracy"], label="Train")
-    if "val_weather_accuracy" in history.history:
-        axes[0, 1].plot(history.history["val_weather_accuracy"], label="Val")
-    axes[0, 1].set_title("Weather Accuracy")
-    axes[0, 1].legend()
-    axes[0, 1].grid(True)
-
-    axes[1, 0].plot(history.history["time_loss"], label="Train")
-    if "val_time_loss" in history.history:
-        axes[1, 0].plot(history.history["val_time_loss"], label="Val")
-    axes[1, 0].set_title("Time Loss")
-    axes[1, 0].legend()
-    axes[1, 0].grid(True)
-
-    axes[1, 1].plot(history.history["weather_loss"], label="Train")
-    if "val_weather_loss" in history.history:
-        axes[1, 1].plot(history.history["val_weather_loss"], label="Val")
-    axes[1, 1].set_title("Weather Loss")
-    axes[1, 1].legend()
-    axes[1, 1].grid(True)
+    _plot_metric(axes[0, 0], history_dict, "time", "Time Accuracy", accuracy_suffixes)
+    _plot_metric(axes[0, 1], history_dict, "weather", "Weather Accuracy", accuracy_suffixes)
+    _plot_metric(axes[1, 0], history_dict, "time", "Time Loss", loss_suffixes)
+    _plot_metric(axes[1, 1], history_dict, "weather", "Weather Loss", loss_suffixes)
 
     plt.tight_layout()
     if save_path:
