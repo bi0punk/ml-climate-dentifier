@@ -2,7 +2,6 @@ import os
 
 import numpy as np
 from sklearn.model_selection import train_test_split
-from tensorflow.keras.preprocessing.image import ImageDataGenerator
 from tensorflow.keras.utils import PyDataset
 
 from common.data import (
@@ -16,6 +15,7 @@ from common.data import (
     preprocess_image,
 )
 from datasets.manifest import ManifestError, read_manifest, resolve_record_path
+from training.augmentation import ImageAugmenter
 
 RAW_DIR = "dataset"
 
@@ -78,6 +78,7 @@ class DualDataGenerator(PyDataset):
         augment=False,
         img_size=IMG_SIZE,
         roi=None,
+        augment_seed=42,
     ):
         super().__init__()
         self.image_paths = image_paths
@@ -91,15 +92,7 @@ class DualDataGenerator(PyDataset):
         self.roi = roi
         self.n = len(image_paths)
         self.indices = np.arange(self.n)
-        self.datagen = ImageDataGenerator(
-            rotation_range=20,
-            width_shift_range=0.1,
-            height_shift_range=0.1,
-            zoom_range=0.15,
-            horizontal_flip=True,
-            brightness_range=[0.8, 1.2],
-            fill_mode="nearest",
-        ) if augment else None
+        self.augmenter = ImageAugmenter(seed=augment_seed) if augment else None
 
     def __len__(self):
         return int(np.ceil(self.n / self.batch_size))
@@ -119,8 +112,8 @@ class DualDataGenerator(PyDataset):
             y_time[i] = self.time_labels[idx]
             y_weather[i] = self.weather_labels[idx]
 
-        if self.datagen is not None:
-            X = self.datagen.flow(X, shuffle=False, batch_size=batch_size)[0]
+        if self.augmenter is not None:
+            X = np.stack([self.augmenter.augment(X[i]) for i in range(batch_size)], axis=0).astype(np.float32)
 
         return X, {"time": y_time, "weather": y_weather}
 

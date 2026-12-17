@@ -120,6 +120,19 @@ Existe un test de paridad (`tests/test_preprocessing.py`) que verifica que la
 misma imagen produce tensores equivalentes por la ruta offline y por la ruta de
 cámara.
 
+### Augmentación y baselines
+
+- **Augmentación** (`training/augmentation.py`): flip horizontal, rotación, zoom y
+  desplazamiento con RNG semillado. El brillo global está **desactivado por
+  defecto** (`AugmentConfig.brightness_range=None`) para no alterar la señal de
+  momento del día; puede activarse explícitamente si un experimento lo justifica.
+  Todo tensor permanece en `[0, 1]` y `float32`.
+- **Baselines** (`training/baselines.py`): mayoría por atributo y regresión
+  logística sobre 8 features simples (RGB medias, luminancia media/desviación,
+  proporción azul, saturación y textura). `evaluate_baselines(train_gen, eval_gen)`
+  entrena y evalúa ambos sobre el mismo split respetando etiquetas parciales y
+  devuelve métricas con el mismo contrato que `training.evaluate`.
+
 ### Backbone alternativo: MobileNetV2
 
 ```bash
@@ -176,6 +189,8 @@ ml-climate-dentifier/
 │   ├── __init__.py
 │   ├── model.py                # Arquitectura CNN / MobileNetV2 dual-head
 │   ├── losses.py               # Pérdida/métrica enmascaradas para labels parciales
+│   ├── augmentation.py         # Augmentación geométrica reproducible sin brillo por defecto
+│   ├── baselines.py            # Baselines mayoría + features color/brillo/textura
 │   ├── dataset.py              # DualDataGenerator (PyDataset) con labels parciales
 │   ├── train.py                # Loop de entrenamiento con callbacks y manifest
 │   └── evaluate.py             # Matrices de confusión, classification reports
@@ -200,6 +215,8 @@ ml-climate-dentifier/
 │   ├── test_dataset_manifest.py # Manifest, hashes, dedup, import legacy y validación
 │   ├── test_splits.py          # Splits congelados sin fuga y soporte por clase
 │   ├── test_evaluate.py        # Métricas, clases ausentes, calibración y export
+│   ├── test_augmentation.py    # Augmentación reproducible, rango y brillo opt-in
+│   ├── test_baselines.py       # Features y baselines con labels parciales
 │   ├── test_dataset_manifest_training.py # Consumo de splits congelados en training
 │   ├── test_capture.py         # Captura atómica, reintentos, metadata y retención
 │   └── test_scripts.py         # Tests de scripts (build_dataset, label_captures)
@@ -566,6 +583,8 @@ Tests incluidos:
 | `test_capture.py` | Captura atómica, validación, timeout, reintentos, metadata y poda |
 | `test_dataset_manifest_training.py` | Generadores desde splits congelados y labels parciales |
 | `test_evaluate.py` | Métricas con clases ausentes, calibración, umbrales y export headless |
+| `test_augmentation.py` | Augmentación determinista, rango `[0,1]`, brillo opt-in |
+| `test_baselines.py` | Features, mayoría, regresión logística y labels parciales |
 | `test_common.py` | Helpers compartidos (labels, iteración de imágenes, preprocesado) |
 | `test_streamer.py` | Estados del stream, reconexión y redacción de logs |
 | `test_visualizer.py` | Overlay dentro del frame y modo headless |
